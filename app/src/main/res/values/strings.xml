@@ -81,6 +81,10 @@
     <string name="shopping_item_deleted">Shopping item deleted.</string>
     <string name="home_shopping_to_buy">To buy: %1$d</string>
     <string name="home_shopping_purchased">Purchased: %1$d</string>
+    <string name="home_expense_total">Total group spending: %1$s</string>
+    <string name="home_expense_owed">You are owed %1$s</string>
+    <string name="home_expense_owe">You owe %1$s</string>
+    <string name="home_expense_settled">Your balance is settled</string>
     <string name="unit_piece">Piece</string>
     <string name="unit_kilogram">Kilogram</string>
     <string name="unit_gram">Gram</string>
@@ -88,7 +92,60 @@
     <string name="unit_milliliter">Milliliter</string>
     <string name="unit_package">Package</string>
     <string name="unit_other">Other</string>
-    <string name="expenses_placeholder">Group expenses will be available in a later phase.</string>
+    <string name="expenses_title">Shared expenses</string>
+    <string name="expense_total_group">Total group spending: %1$s</string>
+    <string name="expense_paid_by_you">Paid by you: %1$s</string>
+    <string name="expense_balance_positive">You are owed %1$s</string>
+    <string name="expense_balance_negative">You owe %1$s</string>
+    <string name="expense_balance_zero">Your balance is settled</string>
+    <string name="expense_balance_error">Unable to calculate balances right now.</string>
+    <string name="expense_member_balances">Member balances</string>
+    <string name="expense_history">Expense history</string>
+    <string name="expense_empty">No expenses yet. Add one to get started.</string>
+    <string name="expense_add_button">Add expense</string>
+    <string name="expense_add_title">Add an expense</string>
+    <string name="expense_save">Save expense</string>
+    <string name="expense_details_title">Expense details</string>
+    <string name="expense_description">Description</string>
+    <string name="expense_amount">Amount (TND)</string>
+    <string name="expense_category">Category</string>
+    <string name="expense_paid_by">Paid by</string>
+    <string name="expense_participants">Shared with</string>
+    <string name="expense_date">Expense date</string>
+    <string name="expense_choose_date">Choose date</string>
+    <string name="expense_paid_by_value">Paid by %1$s</string>
+    <string name="expense_participant_share">%1$s: %2$s</string>
+    <string name="expense_created">Expense added.</string>
+    <string name="expense_deleted">Expense deleted.</string>
+    <string name="expense_delete_button">Delete expense</string>
+    <string name="expense_delete_title">Delete this expense?</string>
+    <string name="expense_delete_confirmation">This expense will be permanently deleted and group balances will be recalculated.</string>
+    <string name="expense_category_groceries">Groceries</string>
+    <string name="expense_category_bills">Bills</string>
+    <string name="expense_category_transport">Transport</string>
+    <string name="expense_category_rent">Rent</string>
+    <string name="expense_category_household">Household</string>
+    <string name="expense_category_entertainment">Entertainment</string>
+    <string name="expense_category_other">Other</string>
+    <string name="expense_error_title">Enter an expense description.</string>
+    <string name="expense_error_title_too_long">Expense descriptions must be 160 characters or fewer.</string>
+    <string name="expense_error_amount">Enter a positive amount with no more than 3 decimals.</string>
+    <string name="expense_error_category">Choose a category.</string>
+    <string name="expense_error_payer">Choose who paid for this expense.</string>
+    <string name="expense_error_participants">Choose at least one participant.</string>
+    <string name="expense_error_date">Choose the expense date.</string>
+    <string name="expense_error_members">This group has no members available.</string>
+    <string name="expense_error_unavailable">This expense is not available.</string>
+    <string name="expense_settle_up">Settle up</string>
+    <string name="settlement_title">Record a settlement</string>
+    <string name="settlement_from">Paid by</string>
+    <string name="settlement_to">Paid to</string>
+    <string name="settlement_amount">Amount (TND)</string>
+    <string name="settlement_saved">Settlement recorded.</string>
+    <string name="settlement_error_members">Choose two different group members.</string>
+    <string name="settlement_error_amount">Enter a positive amount with no more than 3 decimals.</string>
+    <string name="settlement_error_from">Choose who paid.</string>
+    <string name="settlement_error_to">Choose who received the payment.</string>
     <string name="create_task_title">Create a task</string>
     <string name="task_details_title">Task details</string>
     <string name="task_title">Task title</string>
@@ -145,5 +202,14 @@
         <item>@string/unit_milliliter</item>
         <item>@string/unit_package</item>
         <item>@string/unit_other</item>
+    </string-array>
+    <string-array name="expense_category_labels">
+        <item>@string/expense_category_groceries</item>
+        <item>@string/expense_category_bills</item>
+        <item>@string/expense_category_transport</item>
+        <item>@string/expense_category_rent</item>
+        <item>@string/expense_category_household</item>
+        <item>@string/expense_category_entertainment</item>
+        <item>@string/expense_category_other</item>
     </string-array>
 </resources>

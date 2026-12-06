@@ -1,7 +1,7 @@
 # Progress
 
 ## Scope
-Authentication, groups (create/join by code), tasks, shopping, and equal-split expenses.
+Authentication, groups (create/join by code), tasks, shopping, and shared expenses.
 
 ## Done
 - Empty project runs on emulator.
@@ -11,10 +11,10 @@ Authentication, groups (create/join by code), tasks, shopping, and equal-split e
 - Phase 3 groups: create groups, join by invite code, live group/member lists, active-group session storage, and group switching.
 - Phase 4 navigation and tasks: four-tab navigation, home group summary, task creation and editing, assignment, filtering, live task updates, and task deletion.
 - Phase 5 shared shopping: live To Buy and Purchased lists, add/edit/delete items, purchase tracking, clear-purchased action, and live Home counts.
-- Added Firestore rules for user profiles, group membership, invite codes, tasks, and shopping items; rules have not been deployed.
-- `assembleDebug` succeeded after Phase 5. Phase 4 rules were loaded in the emulator; Phase 5 rules have not been validated or deployed.
-- Expenses tab still shows a placeholder.
+- Phase 6 shared expenses: integer-millime parsing and formatting, deterministic equal splits, live expense/settlement balance calculations, expense history and details, and settlement entry.
+- Added Firestore rules for user profiles, groups, tasks, shopping, expenses, and settlements; rules have not been deployed.
+- `test` and `assembleDebug` pass. Phase 4 rules were loaded in the emulator; Phase 5 and Phase 6 rules have not been validated or deployed.
+- Firestore rules cannot verify every participant's membership or iterate share values to validate their types, sum, or equal-split calculation; the repository validates these before writes.
 
 ## Next
-- Implement equal-split expenses.
 - Enable Email/Password in Firebase Authentication and review/deploy `firestore.rules` before live testing.

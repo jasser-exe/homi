@@ -25,6 +25,17 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".ui.expenses.SettlementActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.expenses.ExpenseDetailsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.expenses.AddExpenseActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.members.MembersActivity"
             android:exported="false" />
         <activity

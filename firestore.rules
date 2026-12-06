@@ -193,6 +193,64 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidExpense(data, groupId) {
+      return hasRequiredFields(data,
+          ['title', 'amountInMillimes', 'category', 'paidBy', 'paidByName',
+           'participants', 'shares', 'date', 'createdAt', 'createdBy'])
+        && hasOnlyAllowedFields(data,
+          ['title', 'amountInMillimes', 'category', 'paidBy', 'paidByName',
+           'participants', 'shares', 'date', 'createdAt', 'createdBy'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 160
+        && data.amountInMillimes is int
+        && data.amountInMillimes > 0
+        && data.category in
+          ['GROCERIES', 'BILLS', 'TRANSPORT', 'RENT', 'HOUSEHOLD', 'ENTERTAINMENT', 'OTHER']
+        && data.paidBy is string
+        && data.paidBy.size() > 0
+        && data.paidBy.size() <= 128
+        && isGroupMember(groupId, data.paidBy)
+        && data.paidByName is string
+        && data.paidByName.size() > 0
+        && data.paidByName.size() <= 100
+        && get(memberPath(groupId, data.paidBy)).data.displayName == data.paidByName
+        && data.participants is list
+        && data.participants.size() > 0
+        && data.shares is map
+        // These checks align share keys; rules cannot iterate values to check their sum.
+        && data.shares.keys().hasAll(data.participants)
+        && data.shares.keys().hasOnly(data.participants)
+        && data.shares.keys().size() == data.participants.size()
+        && data.date is timestamp
+        && data.createdAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && data.createdBy.size() <= 128;
+    }
+
+    function isValidSettlement(data, groupId) {
+      return hasRequiredFields(data,
+          ['fromUser', 'toUser', 'amountInMillimes', 'createdAt', 'createdBy'])
+        && hasOnlyAllowedFields(data,
+          ['fromUser', 'toUser', 'amountInMillimes', 'createdAt', 'createdBy'])
+        && data.fromUser is string
+        && data.fromUser.size() > 0
+        && data.fromUser.size() <= 128
+        && isGroupMember(groupId, data.fromUser)
+        && data.toUser is string
+        && data.toUser.size() > 0
+        && data.toUser.size() <= 128
+        && isGroupMember(groupId, data.toUser)
+        && data.fromUser != data.toUser
+        && data.amountInMillimes is int
+        && data.amountInMillimes > 0
+        && data.createdAt is timestamp
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && data.createdBy.size() <= 128;
+    }
+
     function groupCreatedByCallerAfter(groupId) {
       let group = groupPath(groupId);
       return existsAfter(group)
@@ -330,6 +388,26 @@ service cloud.firestore {
                      'purchasedBy', 'purchasedByName', 'updatedAt']);
         // Any group member can remove an item from the shared list.
         allow delete: if isGroupMember(groupId, request.auth.uid);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isGroupMember(groupId, request.auth.uid);
+        allow create: if isGroupMember(groupId, request.auth.uid)
+          && isValidExpense(request.resource.data, groupId)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isGroupMember(groupId, request.auth.uid)
+          && (resource.data.createdBy == request.auth.uid || isGroupAdmin(groupId));
+      }
+
+      match /settlements/{settlementId} {
+        allow read: if isGroupMember(groupId, request.auth.uid);
+        allow create: if isGroupMember(groupId, request.auth.uid)
+          && isValidSettlement(request.resource.data, groupId)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
       }
     }
 

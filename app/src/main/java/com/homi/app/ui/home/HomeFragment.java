@@ -14,26 +14,43 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import com.homi.app.R;
+import com.homi.app.data.models.Expense;
 import com.homi.app.data.models.Group;
+import com.homi.app.data.models.Settlement;
 import com.homi.app.data.models.ShoppingItem;
+import com.homi.app.data.repositories.AuthRepository;
+import com.homi.app.data.repositories.ExpenseRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.ShoppingRepository;
 import com.homi.app.ui.groups.GroupSelectionActivity;
 import com.homi.app.ui.members.MembersActivity;
+import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.SessionManager;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class HomeFragment extends Fragment {
     private final GroupRepository groupRepository = new GroupRepository();
     private final ShoppingRepository shoppingRepository = new ShoppingRepository();
+    private final ExpenseRepository expenseRepository = new ExpenseRepository();
+    private final List<Expense> groupExpenses = new ArrayList<>();
+    private final List<Settlement> groupSettlements = new ArrayList<>();
     private SessionManager sessionManager;
     private TextView groupNameText;
     private TextView inviteCodeText;
     private TextView toBuyCountText;
     private TextView purchasedCountText;
     private View shoppingSummaryCard;
+    private TextView expenseTotalText;
+    private TextView expenseBalanceText;
+    private View expenseSummaryCard;
     private ProgressBar progressIndicator;
+    private String currentUserId;
+    private boolean expensesLoaded;
+    private boolean settlementsLoaded;
+    private boolean expenseSummaryFailed;
 
     @Nullable
     @Override
@@ -46,6 +63,9 @@ public class HomeFragment extends Fragment {
         toBuyCountText = view.findViewById(R.id.toBuyCountText);
         purchasedCountText = view.findViewById(R.id.purchasedCountText);
         shoppingSummaryCard = view.findViewById(R.id.shoppingSummaryCard);
+        expenseTotalText = view.findViewById(R.id.homeExpenseTotalText);
+        expenseBalanceText = view.findViewById(R.id.homeExpenseBalanceText);
+        expenseSummaryCard = view.findViewById(R.id.homeExpenseSummaryCard);
         progressIndicator = view.findViewById(R.id.progressIndicator);
         view.findViewById(R.id.membersButton).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), MembersActivity.class)));
@@ -58,12 +78,106 @@ public class HomeFragment extends Fragment {
     public void onStart() {
         super.onStart();
         listenToShoppingItems();
+        listenToExpenseSummary();
     }
 
     @Override
     public void onStop() {
         shoppingRepository.removeItemsListener();
+        expenseRepository.removeExpensesListener();
+        expenseRepository.removeSettlementsListener();
         super.onStop();
+    }
+
+    private void listenToExpenseSummary() {
+        String groupId = sessionManager.getActiveGroupId();
+        if (groupId == null || groupId.trim().isEmpty()) {
+            expenseSummaryCard.setVisibility(View.GONE);
+            return;
+        }
+
+        expenseSummaryCard.setVisibility(View.GONE);
+        groupExpenses.clear();
+        groupSettlements.clear();
+        expensesLoaded = false;
+        settlementsLoaded = false;
+        expenseSummaryFailed = false;
+        com.google.firebase.auth.FirebaseUser currentUser = new AuthRepository().getCurrentUser();
+        currentUserId = currentUser == null ? null : currentUser.getUid();
+
+        expenseRepository.listenToExpenses(groupId, new ExpenseRepository.ExpensesListener() {
+            @Override
+            public void onExpenses(List<Expense> expenses) {
+                if (!isAdded()) {
+                    return;
+                }
+                groupExpenses.clear();
+                groupExpenses.addAll(expenses);
+                expensesLoaded = true;
+                updateExpenseSummary();
+            }
+
+            @Override
+            public void onError(String friendlyMessage) {
+                expenseSummaryFailed = true;
+                if (isAdded()) {
+                    expenseSummaryCard.setVisibility(View.GONE);
+                    Toast.makeText(requireContext(), friendlyMessage, Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        expenseRepository.listenToSettlements(groupId,
+                new ExpenseRepository.SettlementsListener() {
+                    @Override
+                    public void onSettlements(List<Settlement> settlements) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        groupSettlements.clear();
+                        groupSettlements.addAll(settlements);
+                        settlementsLoaded = true;
+                        updateExpenseSummary();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        expenseSummaryFailed = true;
+                        if (isAdded()) {
+                            expenseSummaryCard.setVisibility(View.GONE);
+                            Toast.makeText(requireContext(), friendlyMessage,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+    }
+
+    private void updateExpenseSummary() {
+        if (!isAdded() || !expensesLoaded || !settlementsLoaded || expenseSummaryFailed) {
+            return;
+        }
+        try {
+            long total = 0;
+            for (Expense expense : groupExpenses) {
+                total = Math.addExact(total, expense.getAmountInMillimes());
+            }
+            Map<String, Long> balances =
+                    ExpenseRepository.calculateBalances(groupExpenses, groupSettlements);
+            long balance = currentUserId == null ? 0L : balances.getOrDefault(currentUserId, 0L);
+            expenseTotalText.setText(getString(R.string.home_expense_total,
+                    CurrencyUtils.formatMillimes(total)));
+            if (balance > 0) {
+                expenseBalanceText.setText(getString(R.string.home_expense_owed,
+                        CurrencyUtils.formatMillimes(balance)));
+            } else if (balance < 0) {
+                expenseBalanceText.setText(getString(R.string.home_expense_owe,
+                        CurrencyUtils.formatMillimes(balance).substring(1)));
+            } else {
+                expenseBalanceText.setText(R.string.home_expense_settled);
+            }
+            expenseSummaryCard.setVisibility(View.VISIBLE);
+        } catch (ArithmeticException | IllegalArgumentException exception) {
+            expenseSummaryCard.setVisibility(View.GONE);
+        }
     }
 
     private void listenToShoppingItems() {
