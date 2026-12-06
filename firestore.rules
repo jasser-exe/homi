@@ -125,6 +125,36 @@ service cloud.firestore {
         && get(membership).data.role == 'ADMIN';
     }
 
+    function isValidTask(data, groupId) {
+      return hasRequiredFields(data,
+          ['title', 'description', 'assignedTo', 'assignedToName', 'createdBy',
+           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(data,
+          ['title', 'description', 'assignedTo', 'assignedToName', 'createdBy',
+           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 120
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.assignedTo is string
+        && data.assignedTo.size() > 0
+        && data.assignedTo.size() <= 128
+        && data.assignedToName is string
+        && data.assignedToName.size() > 0
+        && data.assignedToName.size() <= 100
+        && isGroupMember(groupId, data.assignedTo)
+        && get(memberPath(groupId, data.assignedTo)).data.displayName == data.assignedToName
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && data.createdBy.size() <= 128
+        && data.priority in ['LOW', 'MEDIUM', 'HIGH']
+        && data.status in ['TODO', 'IN_PROGRESS', 'COMPLETED']
+        && (data.dueDate == null || data.dueDate is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function groupCreatedByCallerAfter(groupId) {
       let group = groupPath(groupId);
       return existsAfter(group)
@@ -214,6 +244,25 @@ service cloud.firestore {
             .hasOnly(['displayName', 'role']);
         allow delete: if isGroupAdmin(groupId)
           || (isOwner(userId) && isGroupMember(groupId, userId));
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isGroupMember(groupId, request.auth.uid);
+        allow create: if isGroupMember(groupId, request.auth.uid)
+          && isValidTask(request.resource.data, groupId)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isGroupMember(groupId, request.auth.uid)
+          && isValidTask(request.resource.data, groupId)
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['title', 'description', 'assignedTo', 'assignedToName',
+                     'priority', 'status', 'dueDate', 'updatedAt']);
+        allow delete: if isGroupMember(groupId, request.auth.uid)
+          && (resource.data.createdBy == request.auth.uid || isGroupAdmin(groupId));
       }
     }
 

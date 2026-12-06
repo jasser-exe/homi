@@ -13,6 +13,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Homi">
         <activity
+            android:name=".ui.tasks.TaskDetailsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.tasks.CreateTaskActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.members.MembersActivity"
             android:exported="false" />
         <activity

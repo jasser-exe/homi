@@ -156,6 +156,24 @@ public class GroupRepository {
         }
     }
 
+    public void getMembers(String groupId, Callback<List<GroupMember>> callback) {
+        if (!isValidGroupReference(groupId)) {
+            callback.onError("This group could not be found.");
+            return;
+        }
+        if (auth.getCurrentUser() == null) {
+            callback.onError("Please log in again to view group members.");
+            return;
+        }
+
+        firestore.collection(GROUPS_COLLECTION)
+                .document(groupId)
+                .collection("members")
+                .get()
+                .addOnSuccessListener(snapshot -> callback.onSuccess(mapMembers(snapshot)))
+                .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+    }
+
     public ListenerRegistration listenToMembers(String groupId, MembersListener listener) {
         if (!isValidGroupReference(groupId)) {
             listener.onError("This group could not be found.");

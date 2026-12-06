@@ -48,4 +48,59 @@
     <string name="error_group_name">Enter a group name of up to 80 characters.</string>
     <string name="error_group_description">Description must be 500 characters or fewer.</string>
     <string name="error_invite_code">Enter a valid 6-character invite code.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_tasks">Tasks</string>
+    <string name="nav_shopping">Shopping</string>
+    <string name="nav_expenses">Expenses</string>
+    <string name="home_group_heading">Your active group</string>
+    <string name="shopping_placeholder">Shopping lists will be available in a later phase.</string>
+    <string name="expenses_placeholder">Group expenses will be available in a later phase.</string>
+    <string name="create_task_title">Create a task</string>
+    <string name="task_details_title">Task details</string>
+    <string name="task_title">Task title</string>
+    <string name="task_description">Description (optional)</string>
+    <string name="assigned_member">Assigned member</string>
+    <string name="select_assignee">Choose a group member</string>
+    <string name="task_assigned_to_value">Assigned to: %1$s</string>
+    <string name="task_priority">Priority</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_medium">Medium</string>
+    <string name="priority_high">High</string>
+    <string name="task_status">Status</string>
+    <string name="status_todo">To Do</string>
+    <string name="status_in_progress">In Progress</string>
+    <string name="status_completed">Completed</string>
+    <string name="filter_all">All</string>
+    <string name="filter_assigned_to_me">Assigned to me</string>
+    <string name="no_tasks">No tasks yet. Add a task to get started.</string>
+    <string name="no_tasks_match_filters">No tasks match these filters.</string>
+    <string name="no_due_date">No due date</string>
+    <string name="no_due_date_selected">No due date selected</string>
+    <string name="due_date_optional">Due date (optional)</string>
+    <string name="choose_due_date">Choose date</string>
+    <string name="clear_date">Clear</string>
+    <string name="add_task">Add task</string>
+    <string name="create_task">Create task</string>
+    <string name="save_changes">Save changes</string>
+    <string name="delete_task">Delete task</string>
+    <string name="task_created">Task created.</string>
+    <string name="task_updated">Task updated.</string>
+    <string name="task_deleted">Task deleted.</string>
+    <string name="task_created_by">Created by: %1$s</string>
+    <string name="task_created_at">Created: %1$s</string>
+    <string name="task_updated_at">Updated: %1$s</string>
+    <string name="delete_task_title">Delete task?</string>
+    <string name="delete_task_confirmation">This task will be permanently deleted.</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="error_task_title_required">Enter a task title.</string>
+    <string name="error_task_title_too_long">Task titles must be 120 characters or fewer.</string>
+    <string name="error_assignee_required">Choose a group member.</string>
+    <string name="error_task_unavailable">This task is not available.</string>
+    <string name="no_group_members_for_tasks">Add a group member before creating tasks.</string>
+    <string-array name="task_status_options">
+        <item>@string/status_todo</item>
+        <item>@string/status_in_progress</item>
+        <item>@string/status_completed</item>
+    </string-array>
 </resources>
