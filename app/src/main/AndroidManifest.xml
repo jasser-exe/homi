@@ -13,7 +13,21 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Homi">
         <activity
+            android:name=".ui.members.MembersActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.groups.JoinGroupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.groups.CreateGroupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.groups.GroupSelectionActivity"
+            android:exported="false" />
+        <activity
+            android:name=".MainActivity"
             android:exported="false" />
         <activity
             android:name=".ui.auth.ForgotPasswordActivity"
