@@ -155,6 +155,44 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidShoppingItem(data) {
+      return hasRequiredFields(data,
+          ['name', 'quantity', 'unit', 'addedBy', 'addedByName', 'isPurchased',
+           'purchasedBy', 'purchasedByName', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(data,
+          ['name', 'quantity', 'unit', 'addedBy', 'addedByName', 'isPurchased',
+           'purchasedBy', 'purchasedByName', 'createdAt', 'updatedAt'])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.quantity is number
+        && data.quantity > 0
+        && data.unit in ['PIECE', 'KILOGRAM', 'GRAM', 'LITER', 'MILLILITER', 'PACKAGE', 'OTHER']
+        && data.addedBy is string
+        && data.addedBy.size() > 0
+        && data.addedBy.size() <= 128
+        && data.addedByName is string
+        && data.addedByName.size() > 0
+        && data.addedByName.size() <= 100
+        && exists(userPath(data.addedBy))
+        && get(userPath(data.addedBy)).data.name == data.addedByName
+        && data.isPurchased is bool
+        && ((data.isPurchased == true
+            && data.purchasedBy is string
+            && data.purchasedBy.size() > 0
+            && data.purchasedBy.size() <= 128
+            && data.purchasedByName is string
+            && data.purchasedByName.size() > 0
+            && data.purchasedByName.size() <= 100
+            && exists(userPath(data.purchasedBy))
+            && get(userPath(data.purchasedBy)).data.name == data.purchasedByName)
+          || (data.isPurchased == false
+            && data.purchasedBy == null
+            && data.purchasedByName == null))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function groupCreatedByCallerAfter(groupId) {
       let group = groupPath(groupId);
       return existsAfter(group)
@@ -263,6 +301,35 @@ service cloud.firestore {
                      'priority', 'status', 'dueDate', 'updatedAt']);
         allow delete: if isGroupMember(groupId, request.auth.uid)
           && (resource.data.createdBy == request.auth.uid || isGroupAdmin(groupId));
+      }
+
+      match /shoppingItems/{itemId} {
+        // Every signed-in group member can read the shared shopping list.
+        allow read: if isGroupMember(groupId, request.auth.uid);
+        // Members can create valid items attributed to themselves with server timestamps.
+        allow create: if isGroupMember(groupId, request.auth.uid)
+          && isValidShoppingItem(request.resource.data)
+          && request.resource.data.addedBy == request.auth.uid
+          && request.resource.data.isPurchased == false
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        // Members can edit valid item details or purchase state without changing its creator.
+        allow update: if isGroupMember(groupId, request.auth.uid)
+          && isValidShoppingItem(request.resource.data)
+          && request.resource.data.addedBy == resource.data.addedBy
+          && request.resource.data.addedByName == resource.data.addedByName
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (request.resource.data.isPurchased == false
+            || (resource.data.isPurchased == true
+              && request.resource.data.purchasedBy == resource.data.purchasedBy
+              && request.resource.data.purchasedByName == resource.data.purchasedByName)
+            || request.resource.data.purchasedBy == request.auth.uid)
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['name', 'quantity', 'unit', 'isPurchased',
+                     'purchasedBy', 'purchasedByName', 'updatedAt']);
+        // Any group member can remove an item from the shared list.
+        allow delete: if isGroupMember(groupId, request.auth.uid);
       }
     }
 

@@ -15,16 +15,24 @@ import androidx.fragment.app.Fragment;
 
 import com.homi.app.R;
 import com.homi.app.data.models.Group;
+import com.homi.app.data.models.ShoppingItem;
 import com.homi.app.data.repositories.GroupRepository;
+import com.homi.app.data.repositories.ShoppingRepository;
 import com.homi.app.ui.groups.GroupSelectionActivity;
 import com.homi.app.ui.members.MembersActivity;
 import com.homi.app.utils.SessionManager;
 
+import java.util.List;
+
 public class HomeFragment extends Fragment {
     private final GroupRepository groupRepository = new GroupRepository();
+    private final ShoppingRepository shoppingRepository = new ShoppingRepository();
     private SessionManager sessionManager;
     private TextView groupNameText;
     private TextView inviteCodeText;
+    private TextView toBuyCountText;
+    private TextView purchasedCountText;
+    private View shoppingSummaryCard;
     private ProgressBar progressIndicator;
 
     @Nullable
@@ -35,12 +43,64 @@ public class HomeFragment extends Fragment {
         sessionManager = new SessionManager(requireContext());
         groupNameText = view.findViewById(R.id.groupNameText);
         inviteCodeText = view.findViewById(R.id.inviteCodeText);
+        toBuyCountText = view.findViewById(R.id.toBuyCountText);
+        purchasedCountText = view.findViewById(R.id.purchasedCountText);
+        shoppingSummaryCard = view.findViewById(R.id.shoppingSummaryCard);
         progressIndicator = view.findViewById(R.id.progressIndicator);
         view.findViewById(R.id.membersButton).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), MembersActivity.class)));
         view.findViewById(R.id.switchGroupButton).setOnClickListener(v -> switchGroup());
         loadGroup();
         return view;
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        listenToShoppingItems();
+    }
+
+    @Override
+    public void onStop() {
+        shoppingRepository.removeItemsListener();
+        super.onStop();
+    }
+
+    private void listenToShoppingItems() {
+        String groupId = sessionManager.getActiveGroupId();
+        if (groupId == null || groupId.trim().isEmpty()) {
+            shoppingSummaryCard.setVisibility(View.GONE);
+            return;
+        }
+        shoppingRepository.listenToItems(groupId, new ShoppingRepository.ItemsListener() {
+            @Override
+            public void onItems(List<ShoppingItem> items) {
+                if (!isAdded()) {
+                    return;
+                }
+                int toBuy = 0;
+                int purchased = 0;
+                for (ShoppingItem item : items) {
+                    if (item.isPurchased()) {
+                        purchased++;
+                    } else {
+                        toBuy++;
+                    }
+                }
+                toBuyCountText.setText(getString(R.string.home_shopping_to_buy, toBuy));
+                purchasedCountText.setText(getString(R.string.home_shopping_purchased, purchased));
+                shoppingSummaryCard.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onError(String friendlyMessage) {
+                if (!isAdded()) {
+                    return;
+                }
+                shoppingSummaryCard.setVisibility(View.GONE);
+                Toast.makeText(requireContext(), friendlyMessage, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void loadGroup() {

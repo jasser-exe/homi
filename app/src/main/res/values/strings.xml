@@ -53,7 +53,41 @@
     <string name="nav_shopping">Shopping</string>
     <string name="nav_expenses">Expenses</string>
     <string name="home_group_heading">Your active group</string>
-    <string name="shopping_placeholder">Shopping lists will be available in a later phase.</string>
+    <string name="shopping_to_buy_heading">To Buy</string>
+    <string name="shopping_purchased_heading">Purchased</string>
+    <string name="shopping_list_empty">Your shopping list is empty. Add an item to get started.</string>
+    <string name="clear_purchased">Clear purchased</string>
+    <string name="clear_purchased_title">Clear purchased items?</string>
+    <string name="clear_purchased_confirmation">All purchased items will be permanently deleted.</string>
+    <string name="purchased_items_cleared">%1$d purchased items cleared.</string>
+    <string name="add_shopping_item">Add item</string>
+    <string name="edit_shopping_item">Edit item</string>
+    <string name="shopping_product_name">Product name</string>
+    <string name="shopping_quantity">Quantity</string>
+    <string name="shopping_unit">Unit</string>
+    <string name="shopping_quantity_unit">%1$s %2$s</string>
+    <string name="shopping_added_by">Added by %1$s</string>
+    <string name="shopping_purchased_by">Purchased by %1$s</string>
+    <string name="mark_purchased">Mark as purchased or not purchased</string>
+    <string name="error_shopping_name_required">Enter a product name.</string>
+    <string name="error_shopping_name_too_long">Product names must be 120 characters or fewer.</string>
+    <string name="error_shopping_quantity">Enter a quantity greater than zero.</string>
+    <string name="error_shopping_unit">Choose a unit.</string>
+    <string name="delete_shopping_item">Delete item</string>
+    <string name="delete_shopping_item_title">Delete shopping item?</string>
+    <string name="delete_shopping_item_confirmation">This item will be permanently deleted.</string>
+    <string name="shopping_item_added">Shopping item added.</string>
+    <string name="shopping_item_updated">Shopping item updated.</string>
+    <string name="shopping_item_deleted">Shopping item deleted.</string>
+    <string name="home_shopping_to_buy">To buy: %1$d</string>
+    <string name="home_shopping_purchased">Purchased: %1$d</string>
+    <string name="unit_piece">Piece</string>
+    <string name="unit_kilogram">Kilogram</string>
+    <string name="unit_gram">Gram</string>
+    <string name="unit_liter">Liter</string>
+    <string name="unit_milliliter">Milliliter</string>
+    <string name="unit_package">Package</string>
+    <string name="unit_other">Other</string>
     <string name="expenses_placeholder">Group expenses will be available in a later phase.</string>
     <string name="create_task_title">Create a task</string>
     <string name="task_details_title">Task details</string>
@@ -102,5 +136,14 @@
         <item>@string/status_todo</item>
         <item>@string/status_in_progress</item>
         <item>@string/status_completed</item>
+    </string-array>
+    <string-array name="shopping_unit_labels">
+        <item>@string/unit_piece</item>
+        <item>@string/unit_kilogram</item>
+        <item>@string/unit_gram</item>
+        <item>@string/unit_liter</item>
+        <item>@string/unit_milliliter</item>
+        <item>@string/unit_package</item>
+        <item>@string/unit_other</item>
     </string-array>
 </resources>
