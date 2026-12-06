@@ -6,6 +6,8 @@ Auth, groups (create/join by code), tasks, shopping, expenses (equal split)
 ## Done
 - Empty project runs on emulator
 - Added the Homi application specification in `docs/SPEC.md`
+- Phase 1 foundation: Firebase Auth and Firestore dependencies, Google Services plugin, app theme and palette, package structure, and `FirebaseManager`
+- `assembleDebug` succeeded
 
 ## Next
-- Firebase dependencies, theme, package structure
+- Authentication (Phase 2)

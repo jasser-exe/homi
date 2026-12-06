@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "487856979808",
+    "project_id": "homi-86e8b",
+    "storage_bucket": "homi-86e8b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:487856979808:android:8dd2544d0fa259881d2805",
+        "android_client_info": {
+          "package_name": "com.homi.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDX_Bd5i5Fbu2kM8CNOqVs_lFN27zsDZ4M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
