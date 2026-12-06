@@ -1,3 +1,27 @@
 <resources>
     <string name="app_name">Homi</string>
+    <string name="auth_subtitle">Everything shared. Everything organized.</string>
+    <string name="login_title">Welcome back</string>
+    <string name="register_title">Create your account</string>
+    <string name="forgot_password_title">Reset your password</string>
+    <string name="reset_instructions">Enter the email address linked to your account.</string>
+    <string name="name">Full name</string>
+    <string name="email">Email</string>
+    <string name="password">Password</string>
+    <string name="confirm_password">Confirm password</string>
+    <string name="login">Log in</string>
+    <string name="create_account">Create account</string>
+    <string name="send_reset_link">Send reset link</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="no_account">New to Homi? Create an account</string>
+    <string name="have_account">Already have an account? Log in</string>
+    <string name="back_to_login">Back to log in</string>
+    <string name="reset_link_sent">If an account exists for this email, a reset link will be sent.</string>
+    <string name="welcome_user">Welcome, %1$s</string>
+    <string name="groups_phase_three">Group creation and joining will be available in Phase 3.</string>
+    <string name="logout">Log out</string>
+    <string name="error_name_required">Enter your name.</string>
+    <string name="error_invalid_email">Enter a valid email address.</string>
+    <string name="error_password_too_short">Password must be at least 6 characters.</string>
+    <string name="error_password_mismatch">Passwords do not match.</string>
 </resources>
