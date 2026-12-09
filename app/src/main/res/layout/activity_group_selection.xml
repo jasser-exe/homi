@@ -89,5 +89,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_small"
         android:text="@string/logout"
-        android:textColor="@color/primary" />
+        android:textColor="@color/error"
+        app:strokeColor="@color/error" />
 </LinearLayout>

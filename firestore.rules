@@ -129,59 +129,128 @@ service cloud.firestore {
         && get(membership).data.role == 'ADMIN';
     }
 
+    // Missing assignment fields remain valid for legacy open tasks; new assignees must be group members.
+    function taskAssignmentFieldsValid(data, groupId) {
+      return !data.keys().hasAny(['assignedTo', 'assignedToName'])
+        || (data.keys().hasAll(['assignedTo', 'assignedToName'])
+          && ((data.assignedTo == null && data.assignedToName == null)
+            || (data.assignedTo is string
+              && data.assignedTo.size() > 0
+              && data.assignedTo.size() <= 128
+              && isGroupMember(groupId, data.assignedTo)
+              && data.assignedToName is string
+              && data.assignedToName.size() > 0
+              && data.assignedToName.size() <= 100)));
+    }
+
     function isValidTask(data, groupId) {
       return hasRequiredFields(data,
-          ['title', 'description', 'assignedTo', 'assignedToName', 'createdBy',
-           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt'])
+          ['title', 'description', 'priority', 'dueDate', 'status', 'createdBy',
+           'createdByName', 'claimedBy', 'claimedByName', 'completedBy',
+           'completedByName', 'completedAt', 'createdAt', 'updatedAt'])
         && hasOnlyAllowedFields(data,
-          ['title', 'description', 'assignedTo', 'assignedToName', 'createdBy',
-           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt',
-           'completedAt', 'completedBy', 'completedByName'])
+          ['title', 'description', 'priority', 'dueDate', 'status', 'createdBy',
+           'createdByName', 'assignedTo', 'assignedToName', 'claimedBy', 'claimedByName', 'completedBy',
+           'completedByName', 'completedAt', 'createdAt', 'updatedAt'])
+        && taskAssignmentFieldsValid(data, groupId)
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 120
         && data.description is string
         && data.description.size() <= 1000
-        && data.assignedTo is string
-        && data.assignedTo.size() > 0
-        && data.assignedTo.size() <= 128
-        && data.assignedToName is string
-        && data.assignedToName.size() > 0
-        && data.assignedToName.size() <= 100
-        && isGroupMember(groupId, data.assignedTo)
-        && get(memberPath(groupId, data.assignedTo)).data.displayName == data.assignedToName
-        && data.createdBy is string
-        && data.createdBy.size() > 0
-        && data.createdBy.size() <= 128
         && data.priority in ['LOW', 'MEDIUM', 'HIGH']
         && data.status in ['TODO', 'IN_PROGRESS', 'COMPLETED']
         && (data.dueDate == null || data.dueDate is timestamp)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp
-        && ((data.status == 'COMPLETED'
-            && data.completedAt is timestamp
-            && data.completedBy is string
+        && data.createdBy is string
+        && data.createdBy.size() > 0
+        && data.createdBy.size() <= 128
+        && data.createdByName is string
+        && data.createdByName.size() > 0
+        && data.createdByName.size() <= 100
+        && ((data.claimedBy == null && data.claimedByName == null)
+          || (data.claimedBy is string
+            && data.claimedBy.size() > 0
+            && data.claimedBy.size() <= 128
+            && data.claimedByName is string
+            && data.claimedByName.size() > 0
+            && data.claimedByName.size() <= 100))
+        && ((data.completedBy == null
+            && data.completedByName == null
+            && data.completedAt == null)
+          || (data.completedBy is string
             && data.completedBy.size() > 0
             && data.completedBy.size() <= 128
             && data.completedByName is string
             && data.completedByName.size() > 0
-            && data.completedByName.size() <= 100)
-          || (data.status != 'COMPLETED'
-                && !data.keys().hasAny(['completedAt', 'completedBy', 'completedByName'])));
+            && data.completedByName.size() <= 100
+            && data.completedAt is timestamp))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function hasValidTaskCompletionChange(newData, oldData, groupId) {
-      return (oldData.status != 'COMPLETED' && newData.status == 'COMPLETED'
-          && newData.completedBy == request.auth.uid
-          && newData.completedAt == request.time
-          && get(memberPath(groupId, request.auth.uid)).data.displayName
-            == newData.completedByName)
-        || (oldData.status == 'COMPLETED' && newData.status == 'COMPLETED'
-          && newData.completedAt == oldData.completedAt
-          && newData.completedBy == oldData.completedBy
-          && newData.completedByName == oldData.completedByName)
-        || (oldData.status != 'COMPLETED' && newData.status != 'COMPLETED')
-        || (oldData.status == 'COMPLETED' && newData.status == 'TODO');
+    // A task can be claimed only by its assignee, unless it is open or predates assignment fields.
+    function taskClaimAllowed(newData, oldData, groupId) {
+      return oldData.status == 'TODO'
+        && oldData.claimedBy == null
+        && (!oldData.keys().hasAny(['assignedTo'])
+          || oldData.assignedTo == null
+          || oldData.assignedTo == request.auth.uid)
+        && newData.status == 'IN_PROGRESS'
+        && newData.claimedBy == request.auth.uid
+        && newData.claimedByName
+          == get(memberPath(groupId, request.auth.uid)).data.displayName
+        && newData.completedBy == null
+        && newData.completedByName == null
+        && newData.completedAt == null
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['status', 'claimedBy', 'claimedByName', 'updatedAt']);
+    }
+
+    function taskReleaseAllowed(newData, oldData, groupId) {
+      return oldData.status == 'IN_PROGRESS'
+        && (oldData.claimedBy == request.auth.uid || isGroupAdmin(groupId))
+        && newData.status == 'TODO'
+        && newData.claimedBy == null
+        && newData.claimedByName == null
+        && newData.completedBy == null
+        && newData.completedByName == null
+        && newData.completedAt == null
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['status', 'claimedBy', 'claimedByName', 'updatedAt']);
+    }
+
+    function taskCompletionAllowed(newData, oldData, groupId) {
+      return oldData.status == 'IN_PROGRESS'
+        && oldData.claimedBy == request.auth.uid
+        && newData.status == 'COMPLETED'
+        && newData.completedBy == request.auth.uid
+        && newData.completedByName
+          == get(memberPath(groupId, request.auth.uid)).data.displayName
+        && newData.completedAt == request.time
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['status', 'completedBy', 'completedByName', 'completedAt', 'updatedAt']);
+    }
+
+    function taskDetailsEditAllowed(newData, oldData, groupId) {
+      return (oldData.createdBy == request.auth.uid || isGroupAdmin(groupId))
+        && oldData.status != 'COMPLETED'
+        && newData.status == oldData.status
+        && newData.claimedBy == oldData.claimedBy
+        && newData.claimedByName == oldData.claimedByName
+        && newData.completedBy == oldData.completedBy
+        && newData.completedByName == oldData.completedByName
+        && newData.completedAt == oldData.completedAt
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['title', 'description', 'priority', 'dueDate', 'updatedAt']);
+    }
+
+    // Only the creator or an admin can change assignment fields while a task is still TODO.
+    function taskReassignAllowed(newData, oldData, groupId) {
+      return (oldData.createdBy == request.auth.uid || isGroupAdmin(groupId))
+        && oldData.status == 'TODO'
+        && newData.status == 'TODO'
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['assignedTo', 'assignedToName', 'updatedAt']);
     }
 
     function isValidShoppingItem(data) {
@@ -346,21 +415,33 @@ service cloud.firestore {
 
       match /tasks/{taskId} {
         allow read: if isGroupMember(groupId, request.auth.uid);
+        // Group members create TODO tasks with a valid optional assignee and server timestamps.
         allow create: if isGroupMember(groupId, request.auth.uid)
           && isValidTask(request.resource.data, groupId)
+          && request.resource.data.keys().hasAll(['assignedTo', 'assignedToName'])
           && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdByName
+            == get(memberPath(groupId, request.auth.uid)).data.displayName
+          && request.resource.data.status == 'TODO'
+          && request.resource.data.claimedBy == null
+          && request.resource.data.claimedByName == null
+          && request.resource.data.completedBy == null
+          && request.resource.data.completedByName == null
+          && request.resource.data.completedAt == null
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time;
+        // Members may claim, release, complete, edit allowed details, or reassign only under the helper conditions.
         allow update: if isGroupMember(groupId, request.auth.uid)
           && isValidTask(request.resource.data, groupId)
-          && hasValidTaskCompletionChange(request.resource.data, resource.data, groupId)
           && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdByName == resource.data.createdByName
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.updatedAt == request.time
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['title', 'description', 'assignedTo', 'assignedToName',
-                     'priority', 'status', 'dueDate', 'updatedAt',
-                     'completedAt', 'completedBy', 'completedByName']);
+          && (taskClaimAllowed(request.resource.data, resource.data, groupId)
+            || taskReleaseAllowed(request.resource.data, resource.data, groupId)
+            || taskCompletionAllowed(request.resource.data, resource.data, groupId)
+            || taskDetailsEditAllowed(request.resource.data, resource.data, groupId)
+            || taskReassignAllowed(request.resource.data, resource.data, groupId));
         allow delete: if false;
       }
 

@@ -3,27 +3,29 @@ package com.homi.app.ui.tasks;
 import android.app.DatePickerDialog;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.ProgressBar;
-import android.widget.Spinner;
+import android.widget.RadioGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.Timestamp;
+import com.google.firebase.auth.FirebaseUser;
 import com.homi.app.R;
+import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
+import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.TaskRepository;
 import com.homi.app.utils.SessionManager;
 
 import java.text.DateFormat;
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
@@ -33,29 +35,42 @@ public class TaskDetailsActivity extends AppCompatActivity {
 
     private final TaskRepository taskRepository = new TaskRepository();
     private final GroupRepository groupRepository = new GroupRepository();
-    private final List<GroupMember> members = new ArrayList<>();
+    private final AuthRepository authRepository = new AuthRepository();
     private TextInputLayout titleLayout;
-    private TextInputLayout assigneeLayout;
     private TextInputEditText titleInput;
     private TextInputEditText descriptionInput;
-    private Spinner assigneeSpinner;
-    private android.widget.RadioGroup priorityGroup;
+    private RadioGroup priorityGroup;
+    private View editableSection;
+    private View readOnlySection;
     private MaterialButton dateButton;
+    private MaterialButton clearDateButton;
     private TextView selectedDateText;
+    private TextView titleDisplay;
+    private TextView descriptionDisplay;
+    private TextView priorityDisplay;
+    private TextView dueDateDisplay;
     private TextView statusText;
-    private TextView completedInfoText;
     private TextView createdByText;
+    private TextView takenByText;
+    private TextView inProgressText;
+    private TextView completedInfoText;
+    private TextView assignedToText;
     private TextView createdAtText;
     private TextView updatedAtText;
-    private MaterialButton saveButton;
+    private MaterialButton claimButton;
     private MaterialButton completeButton;
-    private MaterialButton reopenButton;
+    private MaterialButton releaseButton;
+    private MaterialButton changeAssigneeButton;
+    private MaterialButton saveButton;
     private ProgressBar progressIndicator;
     private Task task;
     private Timestamp dueDate;
     private String groupId;
+    private String currentUserId;
+    private boolean isAdmin;
     private boolean taskLoaded;
-    private boolean membersLoaded;
+    private boolean memberLoaded;
+    private final List<GroupMember> groupMembers = new java.util.ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,59 +78,72 @@ public class TaskDetailsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_task_details);
 
         titleLayout = findViewById(R.id.titleLayout);
-        assigneeLayout = findViewById(R.id.assigneeLayout);
         titleInput = findViewById(R.id.titleInput);
         descriptionInput = findViewById(R.id.descriptionInput);
-        assigneeSpinner = findViewById(R.id.assigneeSpinner);
         priorityGroup = findViewById(R.id.priorityGroup);
+        editableSection = findViewById(R.id.taskEditableSection);
+        readOnlySection = findViewById(R.id.taskReadOnlySection);
         dateButton = findViewById(R.id.dateButton);
+        clearDateButton = findViewById(R.id.clearDateButton);
         selectedDateText = findViewById(R.id.selectedDateText);
+        titleDisplay = findViewById(R.id.taskTitleDisplay);
+        descriptionDisplay = findViewById(R.id.taskDescriptionDisplay);
+        priorityDisplay = findViewById(R.id.taskPriorityDisplay);
+        dueDateDisplay = findViewById(R.id.taskDueDateDisplay);
         statusText = findViewById(R.id.statusText);
-        completedInfoText = findViewById(R.id.completedInfoText);
         createdByText = findViewById(R.id.createdByText);
+        takenByText = findViewById(R.id.takenByText);
+        inProgressText = findViewById(R.id.inProgressText);
+        completedInfoText = findViewById(R.id.completedInfoText);
+        assignedToText = findViewById(R.id.assignedToText);
         createdAtText = findViewById(R.id.createdAtText);
         updatedAtText = findViewById(R.id.updatedAtText);
-        saveButton = findViewById(R.id.saveTaskButton);
+        claimButton = findViewById(R.id.claimTaskButton);
         completeButton = findViewById(R.id.completeTaskButton);
-        reopenButton = findViewById(R.id.reopenTaskButton);
+        releaseButton = findViewById(R.id.releaseTaskButton);
+        changeAssigneeButton = findViewById(R.id.changeAssigneeButton);
+        saveButton = findViewById(R.id.saveTaskButton);
         progressIndicator = findViewById(R.id.progressIndicator);
 
         dateButton.setOnClickListener(view -> showDatePicker());
-        findViewById(R.id.clearDateButton).setOnClickListener(view -> clearDueDate());
+        clearDateButton.setOnClickListener(view -> clearDueDate());
         saveButton.setOnClickListener(view -> saveChanges());
-        completeButton.setOnClickListener(view -> markTaskCompleted());
-        reopenButton.setOnClickListener(view -> reopenTask());
+        claimButton.setOnClickListener(view -> claimTask());
+        completeButton.setOnClickListener(view -> completeTask());
+        releaseButton.setOnClickListener(view -> releaseTask());
+        changeAssigneeButton.setOnClickListener(view -> showAssigneePicker());
 
         groupId = new SessionManager(this).getActiveGroupId();
         String taskId = getIntent().getStringExtra(EXTRA_TASK_ID);
-        if (groupId == null || groupId.trim().isEmpty() || taskId == null || taskId.trim().isEmpty()) {
+        FirebaseUser currentUser = authRepository.getCurrentUser();
+        currentUserId = currentUser == null ? null : currentUser.getUid();
+        if (groupId == null || groupId.trim().isEmpty()
+                || taskId == null || taskId.trim().isEmpty() || currentUserId == null) {
             Toast.makeText(this, R.string.error_task_unavailable, Toast.LENGTH_LONG).show();
             finish();
             return;
         }
 
         setLoading(true);
-        loadMembers();
+        loadMember(taskId);
         loadTask(taskId);
     }
 
-    private void loadMembers() {
+    private void loadMember(String taskId) {
         groupRepository.getMembers(groupId, new GroupRepository.Callback<List<GroupMember>>() {
             @Override
-            public void onSuccess(List<GroupMember> result) {
-                members.clear();
-                members.addAll(result);
-                List<String> names = new ArrayList<>();
-                names.add(getString(R.string.select_assignee));
+            public void onSuccess(List<GroupMember> members) {
+                groupMembers.clear();
+                groupMembers.addAll(members);
                 for (GroupMember member : members) {
-                    names.add(member.getDisplayName());
+                    if (currentUserId.equals(member.getUid())) {
+                        isAdmin = Group.ROLE_ADMIN.equals(member.getRole());
+                        memberLoaded = true;
+                        showTaskWhenReady();
+                        return;
+                    }
                 }
-                ArrayAdapter<String> adapter = new ArrayAdapter<>(TaskDetailsActivity.this,
-                        android.R.layout.simple_spinner_item, names);
-                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-                assigneeSpinner.setAdapter(adapter);
-                membersLoaded = true;
-                showTaskWhenReady();
+                failToLoad(getString(R.string.error_group_unavailable));
             }
 
             @Override
@@ -142,19 +170,17 @@ public class TaskDetailsActivity extends AppCompatActivity {
     }
 
     private void showTaskWhenReady() {
-        if (!taskLoaded || !membersLoaded || isFinishing()) {
+        if (!taskLoaded || !memberLoaded || isFinishing() || isDestroyed()) {
             return;
         }
         titleInput.setText(task.getTitle());
         descriptionInput.setText(task.getDescription());
-        for (int i = 0; i < members.size(); i++) {
-            if (task.getAssignedTo() != null
-                    && task.getAssignedTo().equals(members.get(i).getUid())) {
-                assigneeSpinner.setSelection(i + 1);
-                break;
-            }
-        }
-        assigneeLayout.setError(null);
+        titleDisplay.setText(task.getTitle());
+        descriptionDisplay.setText(task.getDescription() == null
+                || task.getDescription().trim().isEmpty()
+                ? getString(R.string.task_no_description) : task.getDescription());
+        priorityDisplay.setText(getString(R.string.task_priority_value,
+                priorityLabel(task.getPriority())));
         if (Task.PRIORITY_LOW.equals(task.getPriority())) {
             priorityGroup.check(R.id.priorityLow);
         } else if (Task.PRIORITY_HIGH.equals(task.getPriority())) {
@@ -162,39 +188,65 @@ public class TaskDetailsActivity extends AppCompatActivity {
         } else {
             priorityGroup.check(R.id.priorityMedium);
         }
+
         dueDate = task.getDueDate();
         updateDateLabel();
-        updateTaskStatusViews();
-        createdByText.setText(getString(R.string.task_created_by, task.getCreatedBy()));
+        dueDateDisplay.setText(getString(R.string.task_due_date_value,
+                task.getDueDate() == null ? getString(R.string.no_due_date)
+                        : DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+                        .format(task.getDueDate().toDate())));
+        statusText.setText(statusLabel(task.getStatus()));
+        boolean directed = !isBlank(task.getAssignedTo());
+        assignedToText.setText(directed
+                ? getString(R.string.task_for_member,
+                displayName(task.getAssignedToName(), task.getAssignedTo()))
+                : getString(R.string.task_open_to_anyone));
+        createdByText.setText(getString(R.string.task_created_by,
+                displayName(task.getCreatedByName(), task.getCreatedBy())));
+        takenByText.setVisibility(isBlank(task.getClaimedByName()) ? View.GONE : View.VISIBLE);
+        if (takenByText.getVisibility() == View.VISIBLE) {
+            takenByText.setText(getString(R.string.task_taken_by,
+                    displayName(task.getClaimedByName(), task.getClaimedBy())));
+        }
         createdAtText.setText(getString(R.string.task_created_at, formatDateTime(task.getCreatedAt())));
         updatedAtText.setText(getString(R.string.task_updated_at, formatDateTime(task.getUpdatedAt())));
-        setLoading(false);
-    }
 
-    private void updateTaskStatusViews() {
         boolean completed = Task.STATUS_COMPLETED.equals(task.getStatus());
-        if (completed) {
-            statusText.setText(R.string.status_completed);
-            if (task.getCompletedByName() == null || task.getCompletedByName().trim().isEmpty()
-                    || task.getCompletedAt() == null) {
-                completedInfoText.setText(R.string.task_completion_details_unavailable);
-            } else {
-                completedInfoText.setText(getString(R.string.task_completed_by_on,
-                        task.getCompletedByName(), formatDateTime(task.getCompletedAt())));
-            }
-        } else if (Task.STATUS_IN_PROGRESS.equals(task.getStatus())) {
-            statusText.setText(R.string.status_in_progress);
-        } else {
-            statusText.setText(R.string.status_todo);
+        boolean claimedByMe = currentUserId.equals(task.getClaimedBy());
+        boolean inProgress = Task.STATUS_IN_PROGRESS.equals(task.getStatus());
+        boolean canEdit = !completed && (isAdmin || currentUserId.equals(task.getCreatedBy()));
+        editableSection.setVisibility(canEdit ? View.VISIBLE : View.GONE);
+        readOnlySection.setVisibility(canEdit ? View.GONE : View.VISIBLE);
+
+        boolean todo = Task.STATUS_TODO.equals(task.getStatus());
+        boolean canStart = todo && (!directed || currentUserId.equals(task.getAssignedTo()));
+        claimButton.setVisibility(canStart ? View.VISIBLE : View.GONE);
+        claimButton.setText(directed ? R.string.task_start : R.string.task_claim);
+        completeButton.setVisibility(inProgress && claimedByMe ? View.VISIBLE : View.GONE);
+        releaseButton.setVisibility(inProgress && (claimedByMe || isAdmin)
+                ? View.VISIBLE : View.GONE);
+        boolean waitingForAssignee = todo && directed && !currentUserId.equals(task.getAssignedTo());
+        inProgressText.setVisibility((inProgress && !claimedByMe) || waitingForAssignee
+                ? View.VISIBLE : View.GONE);
+        if (inProgressText.getVisibility() == View.VISIBLE) {
+            inProgressText.setText(waitingForAssignee
+                    ? getString(R.string.task_waiting_for,
+                    displayName(task.getAssignedToName(), task.getAssignedTo()))
+                    : getString(R.string.task_in_progress_by,
+                    displayName(task.getClaimedByName(), task.getClaimedBy())));
         }
+        changeAssigneeButton.setVisibility(todo && canEdit ? View.VISIBLE : View.GONE);
         completedInfoText.setVisibility(completed ? View.VISIBLE : View.GONE);
-        completeButton.setVisibility(completed ? View.GONE : View.VISIBLE);
-        reopenButton.setVisibility(completed ? View.VISIBLE : View.GONE);
+        if (completed) {
+            completedInfoText.setText(getString(R.string.task_completed_by_on,
+                    displayName(task.getCompletedByName(), task.getCompletedBy()),
+                    formatDateTime(task.getCompletedAt())));
+        }
+        setLoading(false);
     }
 
     private void saveChanges() {
         titleLayout.setError(null);
-        assigneeLayout.setError(null);
         String title = textOf(titleInput).trim();
         if (title.isEmpty()) {
             titleLayout.setError(getString(R.string.error_task_title_required));
@@ -204,47 +256,18 @@ public class TaskDetailsActivity extends AppCompatActivity {
             titleLayout.setError(getString(R.string.error_task_title_too_long));
             return;
         }
-        int memberPosition = assigneeSpinner.getSelectedItemPosition();
-        if (memberPosition <= 0 || memberPosition > members.size()) {
-            assigneeLayout.setError(getString(R.string.error_assignee_required));
-            return;
-        }
-
-        GroupMember assignee = members.get(memberPosition - 1);
         task.setTitle(title);
         task.setDescription(textOf(descriptionInput).trim());
-        task.setAssignedTo(assignee.getUid());
-        task.setAssignedToName(assignee.getDisplayName());
         task.setPriority(priorityForSelection());
         task.setDueDate(dueDate);
 
         setLoading(true);
-        taskRepository.updateTask(groupId, task, new TaskRepository.Callback<Task>() {
+        taskRepository.updateTaskDetails(groupId, task, new TaskRepository.Callback<Task>() {
             @Override
             public void onSuccess(Task updatedTask) {
-                Toast.makeText(TaskDetailsActivity.this,
-                        R.string.task_updated, Toast.LENGTH_SHORT).show();
-                finish();
-            }
-
-            @Override
-            public void onError(String friendlyMessage) {
-                setLoading(false);
-                Toast.makeText(TaskDetailsActivity.this,
-                        friendlyMessage, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    private void markTaskCompleted() {
-        setLoading(true);
-        taskRepository.markTaskCompleted(groupId, task.getId(), new TaskRepository.Callback<Void>() {
-            @Override
-            public void onSuccess(Void result) {
-                taskLoaded = false;
-                Toast.makeText(TaskDetailsActivity.this,
-                        R.string.task_completed, Toast.LENGTH_SHORT).show();
-                loadTask(task.getId());
+                Toast.makeText(TaskDetailsActivity.this, R.string.task_updated,
+                        Toast.LENGTH_SHORT).show();
+                refreshTask();
             }
 
             @Override
@@ -255,15 +278,76 @@ public class TaskDetailsActivity extends AppCompatActivity {
         });
     }
 
-    private void reopenTask() {
+    private void claimTask() {
+        runStatusAction(R.string.task_claimed,
+                callback -> taskRepository.claimTask(groupId, task.getId(), callback));
+    }
+
+    private void completeTask() {
+        runStatusAction(R.string.task_completed,
+                callback -> taskRepository.completeTask(groupId, task.getId(), callback));
+    }
+
+    private void releaseTask() {
+        runStatusAction(R.string.task_released,
+                callback -> taskRepository.releaseTask(groupId, task.getId(), callback));
+    }
+
+    private void showAssigneePicker() {
+        List<String> options = new java.util.ArrayList<>();
+        options.add(getString(R.string.task_assign_anyone));
+        int selected = 0;
+        for (int index = 0; index < groupMembers.size(); index++) {
+            GroupMember member = groupMembers.get(index);
+            options.add(member.getDisplayName());
+            if (member.getUid().equals(task.getAssignedTo())) {
+                selected = index + 1;
+            }
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.task_change_assignee)
+                .setSingleChoiceItems(options.toArray(new String[0]), selected, (dialog, which) -> {
+                    dialog.dismiss();
+                    String uid = null;
+                    String name = null;
+                    if (which > 0) {
+                        GroupMember member = groupMembers.get(which - 1);
+                        uid = member.getUid();
+                        name = member.getDisplayName();
+                    }
+                    reassignTask(uid, name);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void reassignTask(String uid, String name) {
         setLoading(true);
-        taskRepository.reopenTask(groupId, task.getId(), new TaskRepository.Callback<Void>() {
+        taskRepository.reassignTask(groupId, task.getId(), uid, name,
+                new TaskRepository.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        Toast.makeText(TaskDetailsActivity.this, R.string.task_assignee_changed,
+                                Toast.LENGTH_SHORT).show();
+                        refreshTask();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        setLoading(false);
+                        Toast.makeText(TaskDetailsActivity.this, friendlyMessage,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void runStatusAction(int successMessage, TaskAction action) {
+        setLoading(true);
+        action.run(new TaskRepository.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
-                taskLoaded = false;
-                Toast.makeText(TaskDetailsActivity.this,
-                        R.string.task_reopened, Toast.LENGTH_SHORT).show();
-                loadTask(task.getId());
+                Toast.makeText(TaskDetailsActivity.this, successMessage, Toast.LENGTH_SHORT).show();
+                refreshTask();
             }
 
             @Override
@@ -272,6 +356,11 @@ public class TaskDetailsActivity extends AppCompatActivity {
                 Toast.makeText(TaskDetailsActivity.this, friendlyMessage, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private void refreshTask() {
+        taskLoaded = false;
+        loadTask(task.getId());
     }
 
     private void showDatePicker() {
@@ -305,6 +394,64 @@ public class TaskDetailsActivity extends AppCompatActivity {
         }
     }
 
+    private String statusLabel(String status) {
+        if (Task.STATUS_IN_PROGRESS.equals(status)) {
+            return getString(R.string.status_in_progress);
+        }
+        if (Task.STATUS_COMPLETED.equals(status)) {
+            return getString(R.string.status_completed);
+        }
+        return getString(R.string.status_todo);
+    }
+
+    private String priorityLabel(String priority) {
+        if (Task.PRIORITY_LOW.equals(priority)) {
+            return getString(R.string.priority_low);
+        }
+        if (Task.PRIORITY_HIGH.equals(priority)) {
+            return getString(R.string.priority_high);
+        }
+        return getString(R.string.priority_medium);
+    }
+
+    private String displayName(String name, String uid) {
+        return isBlank(name) ? (isBlank(uid) ? getString(R.string.task_unknown_member) : uid) : name;
+    }
+
+    private String formatDateTime(Timestamp timestamp) {
+        return timestamp == null
+                ? getString(R.string.date_pending)
+                : DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT,
+                        Locale.getDefault()).format(timestamp.toDate());
+    }
+
+    private void failToLoad(String friendlyMessage) {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        Toast.makeText(this, friendlyMessage, Toast.LENGTH_LONG).show();
+        finish();
+    }
+
+    private void setLoading(boolean loading) {
+        progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
+        saveButton.setEnabled(!loading);
+        claimButton.setEnabled(!loading);
+        completeButton.setEnabled(!loading);
+        releaseButton.setEnabled(!loading);
+        changeAssigneeButton.setEnabled(!loading);
+        dateButton.setEnabled(!loading);
+        clearDateButton.setEnabled(!loading);
+    }
+
+    private String textOf(TextInputEditText input) {
+        return input.getText() == null ? "" : input.getText().toString();
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
+    }
+
     private String priorityForSelection() {
         int checkedId = priorityGroup.getCheckedRadioButtonId();
         if (checkedId == R.id.priorityLow) {
@@ -316,31 +463,7 @@ public class TaskDetailsActivity extends AppCompatActivity {
         return Task.PRIORITY_MEDIUM;
     }
 
-    private String formatDateTime(Timestamp timestamp) {
-        return timestamp == null
-                ? getString(R.string.date_pending)
-                : DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT,
-                        Locale.getDefault()).format(timestamp.toDate());
-    }
-
-    private void failToLoad(String friendlyMessage) {
-        if (isFinishing()) {
-            return;
-        }
-        Toast.makeText(this, friendlyMessage, Toast.LENGTH_LONG).show();
-        finish();
-    }
-
-    private void setLoading(boolean loading) {
-        progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
-        saveButton.setEnabled(!loading);
-        completeButton.setEnabled(!loading);
-        reopenButton.setEnabled(!loading);
-        dateButton.setEnabled(!loading);
-        findViewById(R.id.clearDateButton).setEnabled(!loading);
-    }
-
-    private String textOf(TextInputEditText input) {
-        return input.getText() == null ? "" : input.getText().toString();
+    private interface TaskAction {
+        void run(TaskRepository.Callback<Void> callback);
     }
 }

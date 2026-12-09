@@ -19,6 +19,7 @@ import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.ui.groups.GroupSelectionActivity;
+import com.homi.app.utils.FirestoreListenerManager;
 import com.homi.app.utils.SessionManager;
 
 import java.util.List;
@@ -85,7 +86,7 @@ public class MembersActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         if (membersRegistration != null) {
-            membersRegistration.remove();
+            FirestoreListenerManager.remove(membersRegistration);
             membersRegistration = null;
         }
         super.onStop();

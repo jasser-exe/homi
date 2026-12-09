@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.homi.app.data.firebase.FirebaseManager;
+import com.homi.app.utils.FirestoreListenerManager;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -24,6 +25,12 @@ public class AuthRepository {
 
     public interface Callback {
         void onSuccess();
+
+        void onError(String friendlyMessage);
+    }
+
+    public interface ProfileCallback {
+        void onSuccess(String name, String email);
 
         void onError(String friendlyMessage);
     }
@@ -75,7 +82,33 @@ public class AuthRepository {
     }
 
     public void logout() {
+        FirestoreListenerManager.removeAll();
         auth.signOut();
+    }
+
+    public void loadCurrentUserProfile(ProfileCallback callback) {
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser == null) {
+            callback.onError("Please log in again to view your profile.");
+            return;
+        }
+
+        firestore.collection("users")
+                .document(currentUser.getUid())
+                .get()
+                .addOnSuccessListener(profile -> {
+                    String name = profile.getString("name");
+                    if (name == null || name.trim().isEmpty()) {
+                        name = currentUser.getDisplayName();
+                    }
+                    String email = profile.getString("email");
+                    if (email == null || email.trim().isEmpty()) {
+                        email = currentUser.getEmail();
+                    }
+                    callback.onSuccess(name == null ? "" : name.trim(),
+                            email == null ? "" : email.trim());
+                })
+                .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
     }
 
     public FirebaseUser getCurrentUser() {

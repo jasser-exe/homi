@@ -2,6 +2,8 @@ package com.homi.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -18,6 +20,7 @@ import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.ui.expenses.ExpensesFragment;
 import com.homi.app.ui.groups.GroupSelectionActivity;
 import com.homi.app.ui.home.HomeFragment;
+import com.homi.app.ui.profile.ProfileActivity;
 import com.homi.app.ui.shopping.ShoppingFragment;
 import com.homi.app.ui.tasks.TasksFragment;
 import com.homi.app.utils.SessionManager;
@@ -58,6 +61,21 @@ public class MainActivity extends AppCompatActivity {
             showTab(R.id.navigation_home);
         }
         bottomNavigation.setOnItemSelectedListener(item -> showTab(item.getItemId()));
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.main_toolbar_menu, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == R.id.action_profile) {
+            startActivity(new Intent(this, ProfileActivity.class));
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private boolean showTab(int itemId) {

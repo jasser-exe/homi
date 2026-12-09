@@ -14,6 +14,7 @@ import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.WriteBatch;
 import com.homi.app.data.firebase.FirebaseManager;
 import com.homi.app.data.models.ShoppingItem;
+import com.homi.app.utils.FirestoreListenerManager;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -251,7 +252,7 @@ public class ShoppingRepository {
             return;
         }
 
-        itemsRegistration = itemsCollection(groupId)
+        itemsRegistration = FirestoreListenerManager.track(itemsCollection(groupId)
                 .orderBy("createdAt", Query.Direction.ASCENDING)
                 .addSnapshotListener((snapshot, exception) -> {
                     if (exception != null) {
@@ -267,12 +268,12 @@ public class ShoppingRepository {
                         items.add(mapItem(document));
                     }
                     listener.onItems(items);
-                });
+                }));
     }
 
     public void removeItemsListener() {
         if (itemsRegistration != null) {
-            itemsRegistration.remove();
+            FirestoreListenerManager.remove(itemsRegistration);
             itemsRegistration = null;
         }
     }

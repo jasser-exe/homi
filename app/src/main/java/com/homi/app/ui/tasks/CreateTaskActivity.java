@@ -3,8 +3,8 @@ package com.homi.app.ui.tasks;
 import android.app.DatePickerDialog;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.ProgressBar;
+import android.widget.ArrayAdapter;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -16,14 +16,14 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.Timestamp;
 import com.homi.app.R;
-import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
+import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.TaskRepository;
 import com.homi.app.utils.SessionManager;
 
-import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.ArrayList;
 import java.util.List;
 
 public class CreateTaskActivity extends AppCompatActivity {
@@ -33,13 +33,12 @@ public class CreateTaskActivity extends AppCompatActivity {
     private TextInputLayout titleLayout;
     private TextInputEditText titleInput;
     private TextInputEditText descriptionInput;
-    private TextInputLayout assigneeLayout;
-    private Spinner assigneeSpinner;
     private android.widget.RadioGroup priorityGroup;
     private MaterialButton dateButton;
     private TextView selectedDateText;
     private MaterialButton saveButton;
     private ProgressBar progressIndicator;
+    private Spinner assigneeSpinner;
     private Timestamp dueDate;
     private String groupId;
 
@@ -51,13 +50,12 @@ public class CreateTaskActivity extends AppCompatActivity {
         titleLayout = findViewById(R.id.titleLayout);
         titleInput = findViewById(R.id.titleInput);
         descriptionInput = findViewById(R.id.descriptionInput);
-        assigneeLayout = findViewById(R.id.assigneeLayout);
-        assigneeSpinner = findViewById(R.id.assigneeSpinner);
         priorityGroup = findViewById(R.id.priorityGroup);
         dateButton = findViewById(R.id.dateButton);
         selectedDateText = findViewById(R.id.selectedDateText);
         saveButton = findViewById(R.id.saveTaskButton);
         progressIndicator = findViewById(R.id.progressIndicator);
+        assigneeSpinner = findViewById(R.id.assigneeSpinner);
 
         dateButton.setOnClickListener(view -> showDatePicker());
         findViewById(R.id.clearDateButton).setOnClickListener(view -> clearDueDate());
@@ -69,18 +67,18 @@ public class CreateTaskActivity extends AppCompatActivity {
             finish();
             return;
         }
-        setLoading(true);
         loadMembers();
     }
 
     private void loadMembers() {
+        setLoading(true);
         groupRepository.getMembers(groupId, new GroupRepository.Callback<List<GroupMember>>() {
             @Override
-            public void onSuccess(List<GroupMember> result) {
+            public void onSuccess(List<GroupMember> groupMembers) {
                 members.clear();
-                members.addAll(result);
+                members.addAll(groupMembers);
                 List<String> names = new ArrayList<>();
-                names.add(getString(R.string.select_assignee));
+                names.add(getString(R.string.task_assign_anyone));
                 for (GroupMember member : members) {
                     names.add(member.getDisplayName());
                 }
@@ -89,18 +87,11 @@ public class CreateTaskActivity extends AppCompatActivity {
                 adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
                 assigneeSpinner.setAdapter(adapter);
                 setLoading(false);
-                saveButton.setEnabled(!members.isEmpty());
-                if (members.isEmpty()) {
-                    Toast.makeText(CreateTaskActivity.this,
-                            R.string.no_group_members_for_tasks, Toast.LENGTH_LONG).show();
-                }
             }
 
             @Override
             public void onError(String friendlyMessage) {
-                setLoading(false);
-                Toast.makeText(CreateTaskActivity.this,
-                        friendlyMessage, Toast.LENGTH_LONG).show();
+                Toast.makeText(CreateTaskActivity.this, friendlyMessage, Toast.LENGTH_LONG).show();
                 finish();
             }
         });
@@ -131,7 +122,6 @@ public class CreateTaskActivity extends AppCompatActivity {
 
     private void saveTask() {
         titleLayout.setError(null);
-        assigneeLayout.setError(null);
         String title = textOf(titleInput).trim();
         if (title.isEmpty()) {
             titleLayout.setError(getString(R.string.error_task_title_required));
@@ -141,22 +131,22 @@ public class CreateTaskActivity extends AppCompatActivity {
             titleLayout.setError(getString(R.string.error_task_title_too_long));
             return;
         }
-        int selectedPosition = assigneeSpinner.getSelectedItemPosition();
-        if (selectedPosition <= 0 || selectedPosition > members.size()) {
-            assigneeLayout.setError(getString(R.string.error_assignee_required));
-            return;
-        }
-
-        GroupMember assignee = members.get(selectedPosition - 1);
         Task task = new Task();
         task.setTitle(title);
         task.setDescription(textOf(descriptionInput).trim());
-        task.setAssignedTo(assignee.getUid());
-        task.setAssignedToName(assignee.getDisplayName());
         task.setPriority(priorityForSelection());
         task.setDueDate(dueDate);
+        int selectedAssignee = assigneeSpinner.getSelectedItemPosition();
+        if (selectedAssignee > 0) {
+            GroupMember member = members.get(selectedAssignee - 1);
+            task.setAssignedTo(member.getUid());
+            task.setAssignedToName(member.getDisplayName());
+        } else {
+            task.setAssignedTo(null);
+            task.setAssignedToName(null);
+        }
         setLoading(true);
-        taskRepository.addTask(groupId, task, new TaskRepository.Callback<Task>() {
+        taskRepository.createTask(groupId, task, new TaskRepository.Callback<Task>() {
             @Override
             public void onSuccess(Task createdTask) {
                 setLoading(false);
@@ -187,7 +177,8 @@ public class CreateTaskActivity extends AppCompatActivity {
 
     private void setLoading(boolean loading) {
         progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
-        saveButton.setEnabled(!loading);
+        saveButton.setEnabled(!loading && assigneeSpinner.getAdapter() != null);
+        assigneeSpinner.setEnabled(!loading);
     }
 
     private String textOf(TextInputEditText input) {

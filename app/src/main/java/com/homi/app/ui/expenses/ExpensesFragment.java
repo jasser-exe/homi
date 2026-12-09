@@ -33,6 +33,7 @@ import com.homi.app.data.repositories.BudgetCalculator;
 import com.homi.app.data.repositories.BudgetRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.utils.CurrencyUtils;
+import com.homi.app.utils.FirestoreListenerManager;
 import com.homi.app.utils.SessionManager;
 
 import java.math.BigDecimal;
@@ -189,7 +190,7 @@ public class ExpensesFragment extends Fragment {
     public void onStop() {
         budgetRepository.removeTransactionsListener();
         if (membersRegistration != null) {
-            membersRegistration.remove();
+            FirestoreListenerManager.remove(membersRegistration);
             membersRegistration = null;
         }
         super.onStop();

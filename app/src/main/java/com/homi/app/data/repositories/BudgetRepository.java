@@ -18,6 +18,7 @@ import com.homi.app.data.firebase.FirebaseManager;
 import com.homi.app.data.models.BudgetTransaction;
 import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
+import com.homi.app.utils.FirestoreListenerManager;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -75,7 +76,7 @@ public class BudgetRepository {
             return;
         }
 
-        transactionsRegistration = budgetCollection(groupId)
+        transactionsRegistration = FirestoreListenerManager.track(budgetCollection(groupId)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .addSnapshotListener((snapshot, exception) -> {
                     if (exception != null) {
@@ -91,12 +92,12 @@ public class BudgetRepository {
                     } catch (IllegalArgumentException exceptionWhileMapping) {
                         listener.onError("The budget history contains invalid data.");
                     }
-                });
+                }));
     }
 
     public void removeTransactionsListener() {
         if (transactionsRegistration != null) {
-            transactionsRegistration.remove();
+            FirestoreListenerManager.remove(transactionsRegistration);
             transactionsRegistration = null;
         }
     }

@@ -14,20 +14,20 @@
         android:paddingEnd="@dimen/space_medium">
 
         <com.google.android.material.chip.ChipGroup
-            android:id="@+id/statusFilters"
+            android:id="@+id/taskFilters"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:chipSpacingHorizontal="@dimen/space_xsmall"
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
-                android:id="@+id/filterAll"
+                android:id="@+id/filterAllTasks"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
                 android:checked="true"
-                android:text="@string/filter_all"
+                android:text="@string/task_filter_all"
                 app:checkedIconVisible="false" />
 
             <com.google.android.material.chip.Chip
@@ -36,7 +36,16 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
-                android:text="@string/status_todo"
+                android:text="@string/task_filter_todo"
+                app:checkedIconVisible="false" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterOpen"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/task_filter_open"
                 app:checkedIconVisible="false" />
 
             <com.google.android.material.chip.Chip
@@ -45,7 +54,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
-                android:text="@string/status_in_progress"
+                android:text="@string/task_filter_in_progress"
                 app:checkedIconVisible="false" />
 
             <com.google.android.material.chip.Chip
@@ -54,19 +63,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
-                android:text="@string/status_completed"
+                android:text="@string/task_filter_completed"
+                app:checkedIconVisible="false" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/filterMine"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/task_filter_mine"
                 app:checkedIconVisible="false" />
         </com.google.android.material.chip.ChipGroup>
-
-        <com.google.android.material.chip.Chip
-            android:id="@+id/assignedToMeChip"
-            style="@style/Widget.Material3.Chip.Filter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xsmall"
-            android:checkable="true"
-            android:text="@string/filter_assigned_to_me"
-            app:checkedIconVisible="false" />
 
         <ProgressBar
             android:id="@+id/progressIndicator"

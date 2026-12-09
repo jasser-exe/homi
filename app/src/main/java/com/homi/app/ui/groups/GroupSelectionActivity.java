@@ -20,6 +20,7 @@ import com.homi.app.data.models.Group;
 import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.ui.auth.LoginActivity;
+import com.homi.app.ui.auth.LogoutHelper;
 import com.homi.app.utils.SessionManager;
 
 import java.util.List;
@@ -56,7 +57,8 @@ public class GroupSelectionActivity extends AppCompatActivity {
                 startActivity(new Intent(this, CreateGroupActivity.class)));
         joinGroupButton.setOnClickListener(view ->
                 startActivity(new Intent(this, JoinGroupActivity.class)));
-        findViewById(R.id.logoutButton).setOnClickListener(view -> logout());
+        findViewById(R.id.logoutButton).setOnClickListener(view ->
+                LogoutHelper.showConfirmation(this, authRepository, sessionManager));
         setGroupActionsEnabled(false);
     }
 
@@ -118,12 +120,6 @@ public class GroupSelectionActivity extends AppCompatActivity {
         }
         sessionManager.saveActiveGroup(group.getId(), group.getName());
         openMain();
-    }
-
-    private void logout() {
-        sessionManager.clearActiveGroup();
-        authRepository.logout();
-        openLogin();
     }
 
     private void setGroupActionsEnabled(boolean enabled) {

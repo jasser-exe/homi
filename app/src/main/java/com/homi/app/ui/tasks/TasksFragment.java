@@ -15,7 +15,6 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.firebase.auth.FirebaseUser;
 import com.homi.app.R;
@@ -38,8 +37,7 @@ public class TasksFragment extends Fragment {
     private TaskAdapter taskAdapter;
     private ProgressBar progressIndicator;
     private TextView emptyState;
-    private ChipGroup statusFilters;
-    private Chip assignedToMeChip;
+    private ChipGroup taskFilters;
     private boolean hasLoadedTasks;
     private String groupId;
 
@@ -50,15 +48,16 @@ public class TasksFragment extends Fragment {
         View view = inflater.inflate(R.layout.fragment_tasks, container, false);
         RecyclerView taskList = view.findViewById(R.id.taskList);
         taskList.setLayoutManager(new LinearLayoutManager(requireContext()));
-        taskAdapter = new TaskAdapter(this::openTask, this::markTaskCompleted);
+        FirebaseUser currentUser = authRepository.getCurrentUser();
+        String currentUserId = currentUser == null ? null : currentUser.getUid();
+        taskAdapter = new TaskAdapter(this::openTask, this::claimTask,
+                this::markTaskCompleted, currentUserId);
         taskList.setAdapter(taskAdapter);
 
         progressIndicator = view.findViewById(R.id.progressIndicator);
         emptyState = view.findViewById(R.id.emptyState);
-        statusFilters = view.findViewById(R.id.statusFilters);
-        assignedToMeChip = view.findViewById(R.id.assignedToMeChip);
-        statusFilters.setOnCheckedChangeListener((group, checkedId) -> applyFilters());
-        assignedToMeChip.setOnCheckedChangeListener((button, checked) -> applyFilters());
+        taskFilters = view.findViewById(R.id.taskFilters);
+        taskFilters.setOnCheckedChangeListener((group, checkedId) -> applyFilters());
         view.findViewById(R.id.addTaskButton).setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), CreateTaskActivity.class)));
         return view;
@@ -112,21 +111,27 @@ public class TasksFragment extends Fragment {
         if (taskAdapter == null) {
             return;
         }
-        int checkedFilter = statusFilters.getCheckedChipId();
+        int checkedFilter = taskFilters.getCheckedChipId();
         List<Task> filtered = new ArrayList<>();
         FirebaseUser currentUser = authRepository.getCurrentUser();
         String currentUserId = currentUser == null ? null : currentUser.getUid();
 
         for (Task task : allTasks) {
-            boolean matchesStatus = checkedFilter == R.id.filterAll
+            boolean matchesStatus = checkedFilter == R.id.filterAllTasks
+                    || checkedFilter == R.id.filterMine
                     || (checkedFilter == R.id.filterTodo && Task.STATUS_TODO.equals(task.getStatus()))
+                    || (checkedFilter == R.id.filterOpen
+                    && Task.STATUS_TODO.equals(task.getStatus())
+                    && (task.getAssignedTo() == null || task.getAssignedTo().trim().isEmpty()))
                     || (checkedFilter == R.id.filterInProgress
                     && Task.STATUS_IN_PROGRESS.equals(task.getStatus()))
                     || (checkedFilter == R.id.filterCompleted
                     && Task.STATUS_COMPLETED.equals(task.getStatus()));
-            boolean matchesAssignee = !assignedToMeChip.isChecked()
-                    || (currentUserId != null && currentUserId.equals(task.getAssignedTo()));
-            if (matchesStatus && matchesAssignee) {
+            boolean matchesMine = checkedFilter != R.id.filterMine
+                    || (currentUserId != null
+                    && (currentUserId.equals(task.getClaimedBy())
+                    || currentUserId.equals(task.getAssignedTo())));
+            if (matchesStatus && matchesMine) {
                 filtered.add(task);
             }
         }
@@ -156,16 +161,24 @@ public class TasksFragment extends Fragment {
         startActivity(intent);
     }
 
+    private void claimTask(Task task) {
+        runTaskAction(task, true);
+    }
+
     private void markTaskCompleted(Task task) {
-        taskRepository.markTaskCompleted(groupId, task.getId(),
-                new TaskRepository.Callback<Void>() {
+        runTaskAction(task, false);
+    }
+
+    private void runTaskAction(Task task, boolean claim) {
+        TaskRepository.Callback<Void> callback = new TaskRepository.Callback<Void>() {
                     @Override
                     public void onSuccess(Void result) {
                         if (!isAdded()) {
                             return;
                         }
-                        taskAdapter.setTaskCompletionPending(task.getId(), false);
-                        Toast.makeText(requireContext(), R.string.task_completed,
+                        taskAdapter.setTaskPending(task.getId(), false);
+                        Toast.makeText(requireContext(), claim ? R.string.task_claimed
+                                        : R.string.task_completed,
                                 Toast.LENGTH_SHORT).show();
                     }
 
@@ -174,10 +187,15 @@ public class TasksFragment extends Fragment {
                         if (!isAdded()) {
                             return;
                         }
-                        taskAdapter.setTaskCompletionPending(task.getId(), false);
+                        taskAdapter.setTaskPending(task.getId(), false);
                         Toast.makeText(requireContext(), friendlyMessage,
                                 Toast.LENGTH_LONG).show();
                     }
-                });
+                };
+        if (claim) {
+            taskRepository.claimTask(groupId, task.getId(), callback);
+        } else {
+            taskRepository.completeTask(groupId, task.getId(), callback);
+        }
     }
 }

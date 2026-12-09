@@ -16,6 +16,7 @@ import com.google.firebase.firestore.WriteBatch;
 import com.homi.app.data.firebase.FirebaseManager;
 import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
+import com.homi.app.utils.FirestoreListenerManager;
 import com.homi.app.utils.ValidationUtils;
 
 import java.security.SecureRandom;
@@ -172,7 +173,7 @@ public class GroupRepository {
             return;
         }
 
-        myGroupsRegistration = firestore.collection(USERS_COLLECTION)
+        myGroupsRegistration = FirestoreListenerManager.track(firestore.collection(USERS_COLLECTION)
                 .document(currentUser.getUid())
                 .collection("groups")
                 .addSnapshotListener((snapshot, exception) -> {
@@ -185,12 +186,12 @@ public class GroupRepository {
                         return;
                     }
                     listener.onGroups(mapGroups(snapshot));
-                });
+                }));
     }
 
     public void removeMyGroupsListener() {
         if (myGroupsRegistration != null) {
-            myGroupsRegistration.remove();
+            FirestoreListenerManager.remove(myGroupsRegistration);
             myGroupsRegistration = null;
         }
     }
@@ -223,7 +224,7 @@ public class GroupRepository {
             return null;
         }
 
-        return firestore.collection(GROUPS_COLLECTION)
+        return FirestoreListenerManager.track(firestore.collection(GROUPS_COLLECTION)
                 .document(groupId)
                 .collection("members")
                 .addSnapshotListener((snapshot, exception) -> {
@@ -236,7 +237,7 @@ public class GroupRepository {
                         return;
                     }
                     listener.onMembers(mapMembers(snapshot));
-                });
+                }));
     }
 
     public void getGroup(String groupId, Callback<Group> callback) {
