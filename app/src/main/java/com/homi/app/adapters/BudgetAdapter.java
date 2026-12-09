@@ -17,13 +17,17 @@ import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class BudgetAdapter extends RecyclerView.Adapter<BudgetAdapter.TransactionViewHolder> {
     private final List<BudgetTransaction> transactions = new ArrayList<>();
+    private Map<String, Long> balancesAfter = java.util.Collections.emptyMap();
 
-    public void submitTransactions(List<BudgetTransaction> newTransactions) {
+    public void submitTransactions(List<BudgetTransaction> newTransactions,
+                                  Map<String, Long> newBalancesAfter) {
         transactions.clear();
         transactions.addAll(newTransactions);
+        balancesAfter = newBalancesAfter;
         notifyDataSetChanged();
     }
 
@@ -53,6 +57,14 @@ public class BudgetAdapter extends RecyclerView.Adapter<BudgetAdapter.Transactio
                 .format(transaction.getDate().toDate());
         holder.date.setText(holder.itemView.getContext().getString(
                 R.string.budget_transaction_date_value, date));
+        Long budgetAfter = balancesAfter.get(transaction.getId());
+        holder.budgetAfter.setVisibility(budgetAfter == null ? View.GONE : View.VISIBLE);
+        if (budgetAfter != null) {
+            holder.budgetAfter.setText(holder.itemView.getContext().getString(
+                    R.string.budget_after_transaction, CurrencyUtils.formatMillimes(budgetAfter)));
+        }
+        holder.fromTask.setVisibility(transaction.getTaskId() == null
+                ? View.GONE : View.VISIBLE);
     }
 
     @Override
@@ -91,6 +103,8 @@ public class BudgetAdapter extends RecyclerView.Adapter<BudgetAdapter.Transactio
         private final TextView category;
         private final TextView actor;
         private final TextView date;
+        private final TextView budgetAfter;
+        private final TextView fromTask;
 
         TransactionViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -99,6 +113,8 @@ public class BudgetAdapter extends RecyclerView.Adapter<BudgetAdapter.Transactio
             category = itemView.findViewById(R.id.budgetTransactionCategory);
             actor = itemView.findViewById(R.id.budgetTransactionActor);
             date = itemView.findViewById(R.id.budgetTransactionDate);
+            budgetAfter = itemView.findViewById(R.id.budgetTransactionBalanceAfter);
+            fromTask = itemView.findViewById(R.id.budgetTransactionFromTask);
         }
     }
 }

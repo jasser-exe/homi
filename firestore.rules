@@ -143,6 +143,26 @@ service cloud.firestore {
               && data.assignedToName.size() <= 100)));
     }
 
+    // Purchase metadata is optional for legacy tasks and uses only booleans, integers, and IDs.
+    function taskPurchaseFieldsValid(data) {
+      return !data.keys().hasAny(
+          ['isPurchase', 'estimatedAmountInMillimes', 'budgetTransactionId'])
+        || (data.keys().hasAll(['isPurchase'])
+          && data.isPurchase is bool
+          && (!data.keys().hasAny(['estimatedAmountInMillimes'])
+            || data.estimatedAmountInMillimes == null
+            || (data.estimatedAmountInMillimes is int
+              && data.estimatedAmountInMillimes > 0))
+          && (data.isPurchase
+            || !data.keys().hasAny(['estimatedAmountInMillimes'])
+            || data.estimatedAmountInMillimes == null)
+          && (!data.keys().hasAny(['budgetTransactionId'])
+            || data.budgetTransactionId == null
+            || (data.budgetTransactionId is string
+              && data.budgetTransactionId.size() > 0
+              && data.budgetTransactionId.size() <= 128)));
+    }
+
     function isValidTask(data, groupId) {
       return hasRequiredFields(data,
           ['title', 'description', 'priority', 'dueDate', 'status', 'createdBy',
@@ -151,8 +171,10 @@ service cloud.firestore {
         && hasOnlyAllowedFields(data,
           ['title', 'description', 'priority', 'dueDate', 'status', 'createdBy',
            'createdByName', 'assignedTo', 'assignedToName', 'claimedBy', 'claimedByName', 'completedBy',
-           'completedByName', 'completedAt', 'createdAt', 'updatedAt'])
+           'completedByName', 'completedAt', 'createdAt', 'updatedAt',
+           'isPurchase', 'estimatedAmountInMillimes', 'budgetTransactionId'])
         && taskAssignmentFieldsValid(data, groupId)
+        && taskPurchaseFieldsValid(data)
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 120
@@ -231,6 +253,24 @@ service cloud.firestore {
           .hasOnly(['status', 'completedBy', 'completedByName', 'completedAt', 'updatedAt']);
     }
 
+    // Only the claimer may complete a task while attaching a budget transaction ID.
+    function taskCompletionWithBudgetAllowed(newData, oldData, groupId) {
+      return oldData.status == 'IN_PROGRESS'
+        && oldData.claimedBy == request.auth.uid
+        && oldData.isPurchase == true
+        && oldData.budgetTransactionId == null
+        && newData.status == 'COMPLETED'
+        && newData.completedBy == request.auth.uid
+        && newData.completedByName
+          == get(memberPath(groupId, request.auth.uid)).data.displayName
+        && newData.completedAt == request.time
+        && newData.budgetTransactionId is string
+        && newData.budgetTransactionId.size() > 0
+        && newData.diff(oldData).affectedKeys()
+          .hasOnly(['status', 'completedBy', 'completedByName', 'completedAt',
+                    'budgetTransactionId', 'updatedAt']);
+    }
+
     function taskDetailsEditAllowed(newData, oldData, groupId) {
       return (oldData.createdBy == request.auth.uid || isGroupAdmin(groupId))
         && oldData.status != 'COMPLETED'
@@ -291,13 +331,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Transactions may include one optional taskId link; all monetary amounts remain integer millimes.
     function isValidBudgetTransaction(data) {
       return hasRequiredFields(data,
           ['type', 'title', 'amountInMillimes', 'category', 'date',
            'createdBy', 'createdByName', 'createdAt'])
         && hasOnlyAllowedFields(data,
           ['type', 'title', 'amountInMillimes', 'category', 'date',
-           'createdBy', 'createdByName', 'createdAt'])
+           'createdBy', 'createdByName', 'createdAt', 'taskId'])
+        && (!data.keys().hasAny(['taskId'])
+          || (data.taskId is string && data.taskId.size() > 0
+            && data.taskId.size() <= 128))
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 160
@@ -316,6 +360,72 @@ service cloud.firestore {
         && data.createdByName.size() > 0
         && data.createdByName.size() <= 100
         && data.createdAt is timestamp;
+    }
+
+    function isValidSpendRequest(data) {
+      return hasRequiredFields(data,
+          ['requesterId', 'requesterName', 'status', 'decidedBy', 'decidedByName',
+           'createdAt', 'decidedAt'])
+        && hasOnlyAllowedFields(data,
+          ['requesterId', 'requesterName', 'status', 'decidedBy', 'decidedByName',
+           'createdAt', 'decidedAt'])
+        && data.requesterId is string
+        && data.requesterId.size() > 0
+        && data.requesterId.size() <= 128
+        && data.requesterName is string
+        && data.requesterName.size() > 0
+        && data.requesterName.size() <= 100
+        && data.status in ['PENDING', 'APPROVED', 'DECLINED']
+        && ((data.decidedBy == null
+            && data.decidedByName == null
+            && data.decidedAt == null)
+          || (data.decidedBy is string
+            && data.decidedBy.size() > 0
+            && data.decidedBy.size() <= 128
+            && data.decidedByName is string
+            && data.decidedByName.size() > 0
+            && data.decidedByName.size() <= 100
+            && data.decidedAt is timestamp))
+        && data.createdAt is timestamp;
+    }
+
+    // A member may submit only their own pending request while canSpend is absent or false.
+    function memberSpendRequestAllowed(data, groupId, requesterUid) {
+      let member = memberPath(groupId, request.auth.uid);
+      return isOwner(requesterUid)
+        && isGroupMember(groupId, request.auth.uid)
+        && isValidSpendRequest(data)
+        && data.requesterId == request.auth.uid
+        && data.requesterName == get(member).data.displayName
+        && data.status == 'PENDING'
+        && data.decidedBy == null
+        && data.decidedByName == null
+        && data.decidedAt == null
+        && data.createdAt == request.time
+        && (!get(member).data.keys().hasAny(['canSpend'])
+          || get(member).data.canSpend == false);
+    }
+
+    // Only an admin may decide a pending request, with approval atomically enabling spending.
+    function adminSpendRequestDecisionAllowed(data, oldData, groupId, requesterUid) {
+      let requesterMember = memberPath(groupId, requesterUid);
+      let adminMember = memberPath(groupId, request.auth.uid);
+      return isGroupAdmin(groupId)
+        && isValidSpendRequest(data)
+        && oldData.requesterId == requesterUid
+        && data.requesterId == requesterUid
+        && data.requesterName == oldData.requesterName
+        && oldData.status == 'PENDING'
+        && data.status in ['APPROVED', 'DECLINED']
+        && data.decidedBy == request.auth.uid
+        && data.decidedByName == get(adminMember).data.displayName
+        && data.createdAt == oldData.createdAt
+        && data.decidedAt == request.time
+        && data.diff(oldData).affectedKeys()
+          .hasOnly(['status', 'decidedBy', 'decidedByName', 'decidedAt'])
+        && (data.status != 'APPROVED'
+          || (existsAfter(requesterMember)
+            && getAfter(requesterMember).data.canSpend == true));
     }
 
     function groupCreatedByCallerAfter(groupId) {
@@ -415,7 +525,7 @@ service cloud.firestore {
 
       match /tasks/{taskId} {
         allow read: if isGroupMember(groupId, request.auth.uid);
-        // Group members create TODO tasks with a valid optional assignee and server timestamps.
+        // Group members create TODO tasks with validated optional assignment/purchase fields and server timestamps.
         allow create: if isGroupMember(groupId, request.auth.uid)
           && isValidTask(request.resource.data, groupId)
           && request.resource.data.keys().hasAll(['assignedTo', 'assignedToName'])
@@ -430,7 +540,7 @@ service cloud.firestore {
           && request.resource.data.completedAt == null
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time;
-        // Members may claim, release, complete, edit allowed details, or reassign only under the helper conditions.
+        // Purchase completion may attach a budget ID only for the claimer; other task edits use their narrow helper.
         allow update: if isGroupMember(groupId, request.auth.uid)
           && isValidTask(request.resource.data, groupId)
           && request.resource.data.createdBy == resource.data.createdBy
@@ -439,6 +549,7 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && (taskClaimAllowed(request.resource.data, resource.data, groupId)
             || taskReleaseAllowed(request.resource.data, resource.data, groupId)
+            || taskCompletionWithBudgetAllowed(request.resource.data, resource.data, groupId)
             || taskCompletionAllowed(request.resource.data, resource.data, groupId)
             || taskDetailsEditAllowed(request.resource.data, resource.data, groupId)
             || taskReassignAllowed(request.resource.data, resource.data, groupId));
@@ -476,7 +587,7 @@ service cloud.firestore {
 
       match /budgetTransactions/{transactionId} {
         allow read: if isGroupMember(groupId, request.auth.uid);
-        // The repository checks the latest history; rules cannot calculate a remaining balance.
+        // Optional taskId links task purchases; rules cannot calculate budget balance or verify a matching task batch.
         allow create: if isGroupMember(groupId, request.auth.uid)
           && isValidBudgetTransaction(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid
@@ -487,6 +598,51 @@ service cloud.firestore {
             || (request.resource.data.type == 'SPEND'
               && (isGroupAdmin(groupId)
                 || get(memberPath(groupId, request.auth.uid)).data.canSpend == true)));
+        allow update, delete: if false;
+      }
+
+      match /spendRequests/{requesterUid} {
+        // Requesters can read their own document, and admins can read the group request queue.
+        allow read: if isOwner(requesterUid) || isGroupAdmin(groupId);
+        // A member can create only their own pending request while spending is disabled.
+        allow create: if memberSpendRequestAllowed(
+          request.resource.data, groupId, requesterUid);
+        // Requesters may resubmit while disabled; admins may decide pending requests.
+        allow update: if memberSpendRequestAllowed(
+            request.resource.data, groupId, requesterUid)
+          || adminSpendRequestDecisionAllowed(
+            request.resource.data, resource.data, groupId, requesterUid);
+        // Permission request history cannot be deleted.
+        allow delete: if false;
+      }
+
+      match /activity/{activityId} {
+        // Only current group members can read the shared activity feed.
+        allow read: if isGroupMember(groupId, request.auth.uid);
+        // Authenticated group members create entries only for themselves with approved event types and server time.
+        allow create: if isAuthenticated()
+          && (isGroupMember(groupId, request.auth.uid)
+            || (existsAfter(memberPath(groupId, request.auth.uid))
+              && getAfter(memberPath(groupId, request.auth.uid)).data.role
+                in ['ADMIN', 'MEMBER']))
+          && request.resource.data.keys().hasAll(
+            ['actorId', 'actorName', 'actionType', 'description', 'createdAt'])
+          && request.resource.data.keys().hasOnly(
+            ['actorId', 'actorName', 'actionType', 'description', 'createdAt'])
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.actorName is string
+          && request.resource.data.actorName.size() > 0
+          && request.resource.data.actorName.size() <= 100
+          && request.resource.data.actionType in
+            ['TASK_CREATED', 'TASK_TAKEN', 'TASK_COMPLETED', 'SHOPPING_ADDED',
+             'SHOPPING_PURCHASED', 'FUNDS_ADDED', 'EXPENSE_ADDED',
+             'PERMISSION_REQUESTED', 'PERMISSION_APPROVED', 'PERMISSION_DECLINED',
+             'MEMBER_JOINED']
+          && request.resource.data.description is string
+          && request.resource.data.description.size() > 0
+          && request.resource.data.description.size() <= 200
+          && request.resource.data.createdAt == request.time;
+        // Activity entries are immutable after creation.
         allow update, delete: if false;
       }
     }

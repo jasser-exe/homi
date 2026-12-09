@@ -25,13 +25,16 @@ import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.homi.app.R;
 import com.homi.app.adapters.BudgetAdapter;
+import com.homi.app.adapters.SpendRequestAdapter;
 import com.homi.app.data.models.BudgetTransaction;
 import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
+import com.homi.app.data.models.SpendRequest;
 import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.BudgetCalculator;
 import com.homi.app.data.repositories.BudgetRepository;
 import com.homi.app.data.repositories.GroupRepository;
+import com.homi.app.data.repositories.SpendRequestRepository;
 import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.FirestoreListenerManager;
 import com.homi.app.utils.SessionManager;
@@ -46,6 +49,7 @@ import java.util.Map;
 public class ExpensesFragment extends Fragment {
     private final BudgetRepository budgetRepository = new BudgetRepository();
     private final GroupRepository groupRepository = new GroupRepository();
+    private final SpendRequestRepository spendRequestRepository = new SpendRequestRepository();
     private final List<BudgetTransaction> transactions = new ArrayList<>();
     private BudgetAdapter budgetAdapter;
     private ProgressBar progressIndicator;
@@ -59,6 +63,10 @@ public class ExpensesFragment extends Fragment {
     private LinearLayout chartRows;
     private MaterialButton addFundsButton;
     private MaterialButton addExpenseButton;
+    private MaterialButton requestPermissionButton;
+    private View permissionRequestsCard;
+    private RecyclerView permissionRequestsList;
+    private SpendRequestAdapter spendRequestAdapter;
     private ChipGroup filters;
     private ListenerRegistration membersRegistration;
     private String groupId;
@@ -69,6 +77,11 @@ public class ExpensesFragment extends Fragment {
     private boolean permissionsLoaded;
     private boolean transactionLoadFailed;
     private boolean permissionLoadFailed;
+    private boolean requestLoaded;
+    private boolean requestInFlight;
+    private boolean adminRequestListenerStarted;
+    private String myRequestStatus;
+    private Map<String, Long> balancesAfter = Collections.emptyMap();
 
     @Nullable
     @Override
@@ -83,6 +96,9 @@ public class ExpensesFragment extends Fragment {
         chartEmptyState = view.findViewById(R.id.budgetChartEmptyState);
         historyEmptyState = view.findViewById(R.id.budgetHistoryEmptyState);
         permissionHint = view.findViewById(R.id.budgetPermissionHint);
+        requestPermissionButton = view.findViewById(R.id.requestSpendPermissionButton);
+        permissionRequestsCard = view.findViewById(R.id.permissionRequestsCard);
+        permissionRequestsList = view.findViewById(R.id.permissionRequestsList);
         progressIndicator = view.findViewById(R.id.budgetProgressIndicator);
         addFundsButton = view.findViewById(R.id.addFundsButton);
         addExpenseButton = view.findViewById(R.id.addBudgetExpenseButton);
@@ -92,6 +108,22 @@ public class ExpensesFragment extends Fragment {
                 startActivity(new Intent(requireContext(), AddFundsActivity.class)));
         addExpenseButton.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), AddExpenseActivity.class)));
+        requestPermissionButton.setOnClickListener(v -> requestSpendingPermission());
+
+        permissionRequestsList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        permissionRequestsList.setNestedScrollingEnabled(false);
+        spendRequestAdapter = new SpendRequestAdapter(new SpendRequestAdapter.DecisionListener() {
+            @Override
+            public void onApprove(SpendRequest request) {
+                answerRequest(request, true);
+            }
+
+            @Override
+            public void onDecline(SpendRequest request) {
+                answerRequest(request, false);
+            }
+        });
+        permissionRequestsList.setAdapter(spendRequestAdapter);
 
         RecyclerView history = view.findViewById(R.id.budgetHistoryList);
         history.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -117,12 +149,19 @@ public class ExpensesFragment extends Fragment {
         permissionsLoaded = false;
         transactionLoadFailed = false;
         permissionLoadFailed = false;
+        requestLoaded = false;
+        requestInFlight = false;
+        adminRequestListenerStarted = false;
+        myRequestStatus = null;
+        spendRequestAdapter.submitRequests(new ArrayList<>());
+        permissionRequestsCard.setVisibility(View.GONE);
+        balancesAfter = Collections.emptyMap();
         currentUserRole = null;
         currentUserCanSpend = false;
         progressIndicator.setVisibility(View.VISIBLE);
         chartRows.removeAllViews();
         historyEmptyState.setVisibility(View.GONE);
-        budgetAdapter.submitTransactions(transactions);
+        budgetAdapter.submitTransactions(transactions, balancesAfter);
         updateActionButtons();
 
         budgetRepository.listenToTransactions(groupId, new BudgetRepository.TransactionsListener() {
@@ -150,6 +189,31 @@ public class ExpensesFragment extends Fragment {
             }
         });
 
+        if (currentUserId != null) {
+            spendRequestRepository.listenToMyRequest(groupId, currentUserId,
+                    new SpendRequestRepository.MyRequestListener() {
+                        @Override
+                        public void onRequest(SpendRequest request) {
+                            if (!isAdded()) {
+                                return;
+                            }
+                            requestLoaded = true;
+                            myRequestStatus = request == null ? null : request.getStatus();
+                            updateActionButtons();
+                        }
+
+                        @Override
+                        public void onError(String friendlyMessage) {
+                            if (!isAdded()) {
+                                return;
+                            }
+                            requestLoaded = true;
+                            updateActionButtons();
+                            showMessage(friendlyMessage);
+                        }
+                    });
+        }
+
         membersRegistration = groupRepository.listenToMembers(groupId,
                 new GroupRepository.MembersListener() {
                     @Override
@@ -167,6 +231,14 @@ public class ExpensesFragment extends Fragment {
                                 currentUserCanSpend = member.isCanSpend();
                                 break;
                             }
+                        }
+                        boolean isAdmin = Group.ROLE_ADMIN.equals(currentUserRole);
+                        if (isAdmin && !adminRequestListenerStarted) {
+                            listenToAdminRequests();
+                        } else if (!isAdmin && adminRequestListenerStarted) {
+                            spendRequestRepository.removePendingRequestsListener();
+                            adminRequestListenerStarted = false;
+                            permissionRequestsCard.setVisibility(View.GONE);
                         }
                         updateActionButtons();
                         updateProgress();
@@ -189,6 +261,8 @@ public class ExpensesFragment extends Fragment {
     @Override
     public void onStop() {
         budgetRepository.removeTransactionsListener();
+        spendRequestRepository.removeListeners();
+        adminRequestListenerStarted = false;
         if (membersRegistration != null) {
             FirestoreListenerManager.remove(membersRegistration);
             membersRegistration = null;
@@ -202,7 +276,8 @@ public class ExpensesFragment extends Fragment {
         }
         if (transactionLoadFailed) {
             setSummaryUnavailable();
-            budgetAdapter.submitTransactions(new ArrayList<>());
+            balancesAfter = Collections.emptyMap();
+            budgetAdapter.submitTransactions(new ArrayList<>(), balancesAfter);
             historyEmptyState.setText(R.string.budget_history_unavailable);
             historyEmptyState.setVisibility(View.VISIBLE);
             updateProgress();
@@ -211,11 +286,12 @@ public class ExpensesFragment extends Fragment {
 
         try {
             BudgetCalculator.Summary summary = BudgetCalculator.calculate(transactions);
-            depositedAmountText.setText(CurrencyUtils.formatMillimes(summary.getTotalDeposited()));
-            remainingBalanceText.setText(getString(R.string.budget_remaining_value,
-                    CurrencyUtils.formatMillimes(summary.getRemainingBalance())));
+            remainingBalanceText.setText(CurrencyUtils.formatMillimes(summary.getRemainingBalance()));
+            depositedAmountText.setText(getString(R.string.budget_total_funds_added,
+                    CurrencyUtils.formatMillimes(summary.getTotalDeposited())));
             totalSpentText.setText(getString(R.string.budget_total_spent,
                     CurrencyUtils.formatMillimes(summary.getTotalSpent())));
+            balancesAfter = summary.getBalanceAfterTransactions();
             long mySpending = currentUserId == null
                     ? 0L : summary.getSpentByMember().getOrDefault(currentUserId, 0L);
             spentByMeText.setText(getString(R.string.budget_spent_by_me,
@@ -227,7 +303,8 @@ public class ExpensesFragment extends Fragment {
             chartRows.removeAllViews();
             chartEmptyState.setText(R.string.budget_calculation_error);
             chartEmptyState.setVisibility(View.VISIBLE);
-            budgetAdapter.submitTransactions(new ArrayList<>());
+            balancesAfter = Collections.emptyMap();
+            budgetAdapter.submitTransactions(new ArrayList<>(), balancesAfter);
             historyEmptyState.setText(R.string.budget_calculation_error);
             historyEmptyState.setVisibility(View.VISIBLE);
         }
@@ -332,7 +409,7 @@ public class ExpensesFragment extends Fragment {
                 filtered.add(transaction);
             }
         }
-        budgetAdapter.submitTransactions(filtered);
+        budgetAdapter.submitTransactions(filtered, balancesAfter);
         historyEmptyState.setText(transactions.isEmpty()
                 ? R.string.budget_history_empty : R.string.budget_filter_empty);
         historyEmptyState.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
@@ -368,13 +445,113 @@ public class ExpensesFragment extends Fragment {
             addFundsButton.setVisibility(View.GONE);
             addExpenseButton.setVisibility(View.GONE);
             permissionHint.setVisibility(View.GONE);
+            requestPermissionButton.setVisibility(View.GONE);
+            permissionRequestsCard.setVisibility(View.GONE);
             return;
         }
         boolean isAdmin = Group.ROLE_ADMIN.equals(currentUserRole);
         boolean canSpend = isAdmin || currentUserCanSpend;
         addFundsButton.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
         addExpenseButton.setVisibility(canSpend ? View.VISIBLE : View.GONE);
-        permissionHint.setVisibility(!isAdmin && !canSpend ? View.VISIBLE : View.GONE);
+        boolean canRequest = !isAdmin && !canSpend;
+        requestPermissionButton.setVisibility(canRequest ? View.VISIBLE : View.GONE);
+        boolean requestPending = SpendRequest.STATUS_PENDING.equals(myRequestStatus);
+        permissionHint.setVisibility(canRequest && requestPending
+                || canRequest && SpendRequest.STATUS_DECLINED.equals(myRequestStatus)
+                ? View.VISIBLE : View.GONE);
+        if (canRequest && requestPending) {
+            permissionHint.setText(R.string.spend_request_pending);
+        } else if (canRequest && SpendRequest.STATUS_DECLINED.equals(myRequestStatus)) {
+            permissionHint.setText(R.string.spend_request_declined);
+        }
+        requestPermissionButton.setEnabled(requestLoaded && !requestInFlight && !requestPending);
+        if (!isAdmin) {
+            permissionRequestsCard.setVisibility(View.GONE);
+        }
+    }
+
+    private void listenToAdminRequests() {
+        adminRequestListenerStarted = true;
+        spendRequestRepository.listenToPendingRequests(groupId,
+                new SpendRequestRepository.PendingRequestsListener() {
+                    @Override
+                    public void onRequests(List<SpendRequest> requests) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        spendRequestAdapter.submitRequests(requests);
+                        permissionRequestsCard.setVisibility(requests.isEmpty()
+                                ? View.GONE : View.VISIBLE);
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        permissionRequestsCard.setVisibility(View.GONE);
+                        showMessage(friendlyMessage);
+                    }
+                });
+    }
+
+    private void requestSpendingPermission() {
+        requestInFlight = true;
+        updateActionButtons();
+        spendRequestRepository.requestPermission(groupId,
+                new SpendRequestRepository.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        requestInFlight = false;
+                        myRequestStatus = SpendRequest.STATUS_PENDING;
+                        updateActionButtons();
+                        Toast.makeText(requireContext(), R.string.spend_request_sent,
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        requestInFlight = false;
+                        updateActionButtons();
+                        showMessage(friendlyMessage);
+                    }
+                });
+    }
+
+    private void answerRequest(SpendRequest request, boolean approve) {
+        SpendRequestRepository.Callback<Void> callback =
+                new SpendRequestRepository.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        Toast.makeText(requireContext(), approve
+                                        ? R.string.spend_request_approved
+                                        : R.string.spend_request_declined_by_admin,
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        spendRequestAdapter.setRequestPending(request.getRequesterId(), false);
+                        showMessage(friendlyMessage);
+                    }
+                };
+        if (approve) {
+            spendRequestRepository.approve(groupId, request.getRequesterId(), callback);
+        } else {
+            spendRequestRepository.decline(groupId, request.getRequesterId(), callback);
+        }
     }
 
     private void updateProgress() {

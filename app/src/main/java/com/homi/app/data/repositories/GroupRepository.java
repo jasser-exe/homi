@@ -36,6 +36,7 @@ public class GroupRepository {
 
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
+    private final ActivityRepository activityRepository = new ActivityRepository();
     private final SecureRandom secureRandom = new SecureRandom();
     private ListenerRegistration myGroupsRegistration;
 
@@ -372,14 +373,36 @@ public class GroupRepository {
         Map<String, Object> memberData = memberData(displayName, Group.ROLE_MEMBER);
         Map<String, Object> groupIndexData = userGroupData(groupName, Group.ROLE_MEMBER, inviteCode);
 
+        commitMembership(user, groupId, groupName, inviteCode, displayName,
+                memberReference, userGroupReference, memberData, groupIndexData, callback, true);
+    }
+
+    private void commitMembership(FirebaseUser user, String groupId, String groupName,
+                                 String inviteCode, String displayName,
+                                 DocumentReference memberReference,
+                                 DocumentReference userGroupReference,
+                                 Map<String, Object> memberData,
+                                 Map<String, Object> groupIndexData,
+                                 Callback<Group> callback, boolean includeActivity) {
         WriteBatch batch = firestore.batch();
         batch.set(memberReference, memberData);
         batch.set(userGroupReference, groupIndexData);
-        batch.commit()
-                .addOnSuccessListener(unused -> callback.onSuccess(
-                        createResult(groupId, groupName, "", "", inviteCode, Group.ROLE_MEMBER))
-                )
-                .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+        if (includeActivity) {
+            activityRepository.addToBatch(batch, groupId, user.getUid(), displayName,
+                    ActivityRepository.MEMBER_JOINED,
+                    ActivityRepository.limitDescription(displayName + " joined the group"));
+        }
+        batch.commit().addOnSuccessListener(unused -> callback.onSuccess(
+                        createResult(groupId, groupName, "", "", inviteCode, Group.ROLE_MEMBER)))
+                .addOnFailureListener(exception -> {
+                    if (includeActivity) {
+                        commitMembership(user, groupId, groupName, inviteCode, displayName,
+                                memberReference, userGroupReference, memberData, groupIndexData,
+                                callback, false);
+                    } else {
+                        callback.onError(friendlyMessage(exception));
+                    }
+                });
     }
 
     private void loadProfileName(FirebaseUser user, Callback<String> callback) {

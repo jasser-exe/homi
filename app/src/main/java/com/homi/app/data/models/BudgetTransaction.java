@@ -23,6 +23,7 @@ public class BudgetTransaction {
     private Timestamp date;
     private String createdBy;
     private String createdByName;
+    private String taskId;
     private Timestamp createdAt;
 
     public BudgetTransaction() {
@@ -90,6 +91,14 @@ public class BudgetTransaction {
 
     public void setCreatedByName(String createdByName) {
         this.createdByName = createdByName;
+    }
+
+    public String getTaskId() {
+        return taskId;
+    }
+
+    public void setTaskId(String taskId) {
+        this.taskId = taskId;
     }
 
     public Timestamp getCreatedAt() {

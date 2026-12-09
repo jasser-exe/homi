@@ -1,13 +1,21 @@
 package com.homi.app.ui.tasks;
 
+import android.content.DialogInterface;
 import android.app.DatePickerDialog;
 import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioGroup;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
@@ -20,11 +28,16 @@ import com.homi.app.R;
 import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
+import com.homi.app.data.models.BudgetTransaction;
 import com.homi.app.data.repositories.AuthRepository;
+import com.homi.app.data.repositories.BudgetCalculator;
+import com.homi.app.data.repositories.BudgetRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.TaskRepository;
+import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.SessionManager;
 
+import java.math.BigDecimal;
 import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.List;
@@ -35,6 +48,7 @@ public class TaskDetailsActivity extends AppCompatActivity {
 
     private final TaskRepository taskRepository = new TaskRepository();
     private final GroupRepository groupRepository = new GroupRepository();
+    private final BudgetRepository budgetRepository = new BudgetRepository();
     private final AuthRepository authRepository = new AuthRepository();
     private TextInputLayout titleLayout;
     private TextInputEditText titleInput;
@@ -55,6 +69,8 @@ public class TaskDetailsActivity extends AppCompatActivity {
     private TextView inProgressText;
     private TextView completedInfoText;
     private TextView assignedToText;
+    private TextView purchaseInfoText;
+    private TextView purchasePermissionHint;
     private TextView createdAtText;
     private TextView updatedAtText;
     private MaterialButton claimButton;
@@ -68,6 +84,7 @@ public class TaskDetailsActivity extends AppCompatActivity {
     private String groupId;
     private String currentUserId;
     private boolean isAdmin;
+    private boolean currentUserCanSpend;
     private boolean taskLoaded;
     private boolean memberLoaded;
     private final List<GroupMember> groupMembers = new java.util.ArrayList<>();
@@ -96,6 +113,8 @@ public class TaskDetailsActivity extends AppCompatActivity {
         inProgressText = findViewById(R.id.inProgressText);
         completedInfoText = findViewById(R.id.completedInfoText);
         assignedToText = findViewById(R.id.assignedToText);
+        purchaseInfoText = findViewById(R.id.purchaseInfoText);
+        purchasePermissionHint = findViewById(R.id.purchasePermissionHint);
         createdAtText = findViewById(R.id.createdAtText);
         updatedAtText = findViewById(R.id.updatedAtText);
         claimButton = findViewById(R.id.claimTaskButton);
@@ -138,6 +157,7 @@ public class TaskDetailsActivity extends AppCompatActivity {
                 for (GroupMember member : members) {
                     if (currentUserId.equals(member.getUid())) {
                         isAdmin = Group.ROLE_ADMIN.equals(member.getRole());
+                        currentUserCanSpend = isAdmin || member.isCanSpend();
                         memberLoaded = true;
                         showTaskWhenReady();
                         return;
@@ -201,6 +221,13 @@ public class TaskDetailsActivity extends AppCompatActivity {
                 ? getString(R.string.task_for_member,
                 displayName(task.getAssignedToName(), task.getAssignedTo()))
                 : getString(R.string.task_open_to_anyone));
+        purchaseInfoText.setVisibility(task.isPurchase() ? View.VISIBLE : View.GONE);
+        if (task.isPurchase()) {
+            purchaseInfoText.setText(task.getEstimatedAmountInMillimes() == null
+                    ? getString(R.string.task_purchase_details)
+                    : getString(R.string.task_purchase_estimate_display,
+                    CurrencyUtils.formatMillimes(task.getEstimatedAmountInMillimes())));
+        }
         createdByText.setText(getString(R.string.task_created_by,
                 displayName(task.getCreatedByName(), task.getCreatedBy())));
         takenByText.setVisibility(isBlank(task.getClaimedByName()) ? View.GONE : View.VISIBLE);
@@ -223,6 +250,8 @@ public class TaskDetailsActivity extends AppCompatActivity {
         claimButton.setVisibility(canStart ? View.VISIBLE : View.GONE);
         claimButton.setText(directed ? R.string.task_start : R.string.task_claim);
         completeButton.setVisibility(inProgress && claimedByMe ? View.VISIBLE : View.GONE);
+        purchasePermissionHint.setVisibility(inProgress && claimedByMe && task.isPurchase()
+                && !currentUserCanSpend ? View.VISIBLE : View.GONE);
         releaseButton.setVisibility(inProgress && (claimedByMe || isAdmin)
                 ? View.VISIBLE : View.GONE);
         boolean waitingForAssignee = todo && directed && !currentUserId.equals(task.getAssignedTo());
@@ -284,8 +313,143 @@ public class TaskDetailsActivity extends AppCompatActivity {
     }
 
     private void completeTask() {
+        if (task.isPurchase() && currentUserCanSpend) {
+            loadBudgetForPayment();
+            return;
+        }
+        completeWithoutBudget();
+    }
+
+    private void completeWithoutBudget() {
         runStatusAction(R.string.task_completed,
                 callback -> taskRepository.completeTask(groupId, task.getId(), callback));
+    }
+
+    private void loadBudgetForPayment() {
+        setLoading(true);
+        budgetRepository.getSummary(groupId,
+                new BudgetRepository.Callback<BudgetCalculator.Summary>() {
+                    @Override
+                    public void onSuccess(BudgetCalculator.Summary summary) {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        setLoading(false);
+                        showBudgetPaymentDialog(summary);
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        setLoading(false);
+                        Toast.makeText(TaskDetailsActivity.this, friendlyMessage,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void showBudgetPaymentDialog(BudgetCalculator.Summary summary) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = (int) (20 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, padding, padding, 0);
+
+        TextView availableText = new TextView(this);
+        availableText.setGravity(Gravity.START);
+        availableText.setText(getString(R.string.task_available_budget,
+                CurrencyUtils.formatMillimes(summary.getRemainingBalance())));
+        content.addView(availableText);
+
+        TextInputLayout amountLayout = new TextInputLayout(this);
+        amountLayout.setHint(getString(R.string.task_pay_from_budget_amount));
+        amountLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        TextInputEditText amountInput = new TextInputEditText(this);
+        amountInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        if (task.getEstimatedAmountInMillimes() != null) {
+            amountInput.setText(BigDecimal.valueOf(
+                    task.getEstimatedAmountInMillimes(), 3).toPlainString());
+        }
+        amountLayout.addView(amountInput);
+        LinearLayout.LayoutParams amountParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        amountParams.topMargin = padding;
+        content.addView(amountLayout, amountParams);
+
+        Spinner categorySpinner = new Spinner(this);
+        ArrayAdapter<CharSequence> categoryAdapter = ArrayAdapter.createFromResource(this,
+                R.array.budget_category_labels, android.R.layout.simple_spinner_item);
+        categoryAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        categorySpinner.setAdapter(categoryAdapter);
+        content.addView(categorySpinner);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.task_pay_from_budget_title)
+                .setView(content)
+                .setNegativeButton(R.string.task_done_without_budget, null)
+                .setPositiveButton(R.string.task_pay_from_budget, null)
+                .show();
+
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(view -> {
+            dialog.dismiss();
+            completeWithoutBudget();
+        });
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(view -> {
+            amountLayout.setError(null);
+            long amount;
+            try {
+                amount = CurrencyUtils.parseToMillimes(textOf(amountInput));
+            } catch (IllegalArgumentException exception) {
+                amountLayout.setError(getString(R.string.task_purchase_estimate_error));
+                return;
+            }
+            String category = categoryForPosition(categorySpinner.getSelectedItemPosition());
+            Button payButton = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            Button doneButton = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+            payButton.setEnabled(false);
+            doneButton.setEnabled(false);
+            amountInput.setEnabled(false);
+            categorySpinner.setEnabled(false);
+            setLoading(true);
+            taskRepository.completePurchaseFromBudget(groupId, task.getId(), amount, category,
+                    new TaskRepository.Callback<Void>() {
+                        @Override
+                        public void onSuccess(Void result) {
+                            dialog.dismiss();
+                            Toast.makeText(TaskDetailsActivity.this, R.string.task_completed,
+                                    Toast.LENGTH_SHORT).show();
+                            refreshTask();
+                        }
+
+                        @Override
+                        public void onError(String friendlyMessage) {
+                            setLoading(false);
+                            payButton.setEnabled(true);
+                            doneButton.setEnabled(true);
+                            amountInput.setEnabled(true);
+                            categorySpinner.setEnabled(true);
+                            Toast.makeText(TaskDetailsActivity.this, friendlyMessage,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+        });
+    }
+
+    private String categoryForPosition(int position) {
+        switch (position) {
+            case 1:
+                return BudgetTransaction.CATEGORY_BILLS;
+            case 2:
+                return BudgetTransaction.CATEGORY_TRANSPORT;
+            case 3:
+                return BudgetTransaction.CATEGORY_RENT;
+            case 4:
+                return BudgetTransaction.CATEGORY_HOUSEHOLD;
+            case 5:
+                return BudgetTransaction.CATEGORY_ENTERTAINMENT;
+            case 6:
+                return BudgetTransaction.CATEGORY_OTHER;
+            default:
+                return BudgetTransaction.CATEGORY_GROCERIES;
+        }
     }
 
     private void releaseTask() {

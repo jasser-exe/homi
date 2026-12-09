@@ -12,6 +12,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.Timestamp;
@@ -20,6 +21,7 @@ import com.homi.app.data.models.Task;
 import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.TaskRepository;
+import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.SessionManager;
 
 import java.util.Calendar;
@@ -33,6 +35,9 @@ public class CreateTaskActivity extends AppCompatActivity {
     private TextInputLayout titleLayout;
     private TextInputEditText titleInput;
     private TextInputEditText descriptionInput;
+    private TextInputLayout purchaseEstimateLayout;
+    private TextInputEditText purchaseEstimateInput;
+    private SwitchMaterial purchaseTaskSwitch;
     private android.widget.RadioGroup priorityGroup;
     private MaterialButton dateButton;
     private TextView selectedDateText;
@@ -50,6 +55,9 @@ public class CreateTaskActivity extends AppCompatActivity {
         titleLayout = findViewById(R.id.titleLayout);
         titleInput = findViewById(R.id.titleInput);
         descriptionInput = findViewById(R.id.descriptionInput);
+        purchaseEstimateLayout = findViewById(R.id.purchaseEstimateLayout);
+        purchaseEstimateInput = findViewById(R.id.purchaseEstimateInput);
+        purchaseTaskSwitch = findViewById(R.id.purchaseTaskSwitch);
         priorityGroup = findViewById(R.id.priorityGroup);
         dateButton = findViewById(R.id.dateButton);
         selectedDateText = findViewById(R.id.selectedDateText);
@@ -58,6 +66,10 @@ public class CreateTaskActivity extends AppCompatActivity {
         assigneeSpinner = findViewById(R.id.assigneeSpinner);
 
         dateButton.setOnClickListener(view -> showDatePicker());
+        purchaseTaskSwitch.setOnCheckedChangeListener((button, checked) -> {
+            purchaseEstimateLayout.setVisibility(checked ? View.VISIBLE : View.GONE);
+            purchaseEstimateLayout.setError(null);
+        });
         findViewById(R.id.clearDateButton).setOnClickListener(view -> clearDueDate());
         saveButton.setOnClickListener(view -> saveTask());
 
@@ -136,6 +148,19 @@ public class CreateTaskActivity extends AppCompatActivity {
         task.setDescription(textOf(descriptionInput).trim());
         task.setPriority(priorityForSelection());
         task.setDueDate(dueDate);
+        task.setPurchase(purchaseTaskSwitch.isChecked());
+        String estimatedAmount = textOf(purchaseEstimateInput).trim();
+        if (purchaseTaskSwitch.isChecked() && !estimatedAmount.isEmpty()) {
+            try {
+                long estimateInMillimes = CurrencyUtils.parseToMillimes(estimatedAmount);
+                task.setEstimatedAmountInMillimes(estimateInMillimes);
+            } catch (IllegalArgumentException exception) {
+                purchaseEstimateLayout.setError(getString(R.string.task_purchase_estimate_error));
+                return;
+            }
+        } else {
+            task.setEstimatedAmountInMillimes(null);
+        }
         int selectedAssignee = assigneeSpinner.getSelectedItemPosition();
         if (selectedAssignee > 0) {
             GroupMember member = members.get(selectedAssignee - 1);
@@ -179,6 +204,8 @@ public class CreateTaskActivity extends AppCompatActivity {
         progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
         saveButton.setEnabled(!loading && assigneeSpinner.getAdapter() != null);
         assigneeSpinner.setEnabled(!loading);
+        purchaseTaskSwitch.setEnabled(!loading);
+        purchaseEstimateInput.setEnabled(!loading);
     }
 
     private String textOf(TextInputEditText input) {

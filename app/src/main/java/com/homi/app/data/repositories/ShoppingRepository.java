@@ -30,6 +30,7 @@ public class ShoppingRepository {
 
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
+    private final ActivityRepository activityRepository = new ActivityRepository();
     private ListenerRegistration itemsRegistration;
 
     public interface Callback<T> {
@@ -91,6 +92,9 @@ public class ShoppingRepository {
                             item.setPurchased(false);
                             item.setPurchasedBy(null);
                             item.setPurchasedByName(null);
+                            activityRepository.logActivity(groupId, ActivityRepository.SHOPPING_ADDED,
+                                    ActivityRepository.limitDescription(displayName + " added '"
+                                            + item.getName().trim() + "' to shopping"));
                             callback.onSuccess(item);
                         })
                         .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
@@ -148,7 +152,12 @@ public class ShoppingRepository {
                 updates.put("purchasedByName", displayName);
                 updates.put("updatedAt", FieldValue.serverTimestamp());
                 itemReference(groupId, itemId).update(updates)
-                        .addOnSuccessListener(unused -> callback.onSuccess(null))
+                        .addOnSuccessListener(unused -> {
+                            activityRepository.logActivity(groupId,
+                                    ActivityRepository.SHOPPING_PURCHASED,
+                                    displayName + " purchased a shopping item");
+                            callback.onSuccess(null);
+                        })
                         .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
             }
 

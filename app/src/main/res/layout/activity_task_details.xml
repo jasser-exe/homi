@@ -199,6 +199,15 @@
             android:textColor="@color/text_secondary"
             android:textSize="@dimen/text_body" />
 
+        <TextView
+            android:id="@+id/purchaseInfoText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_small"
+            android:textColor="@color/primary"
+            android:textSize="@dimen/text_body"
+            android:visibility="gone" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/changeAssigneeButton"
             style="?attr/materialButtonOutlinedStyle"
@@ -263,6 +272,16 @@
             android:textColor="@color/surface"
             android:visibility="gone"
             app:backgroundTint="@color/primary" />
+
+        <TextView
+            android:id="@+id/purchasePermissionHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xsmall"
+            android:text="@string/task_budget_permission_hint"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_secondary"
+            android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/releaseTaskButton"

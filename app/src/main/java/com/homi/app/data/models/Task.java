@@ -20,6 +20,9 @@ public class Task {
     private String createdByName;
     private String assignedTo;
     private String assignedToName;
+    private boolean isPurchase;
+    private Long estimatedAmountInMillimes;
+    private String budgetTransactionId;
     private String claimedBy;
     private String claimedByName;
     private String completedBy;
@@ -47,6 +50,14 @@ public class Task {
     public void setAssignedTo(String assignedTo) { this.assignedTo = assignedTo; }
     public String getAssignedToName() { return assignedToName; }
     public void setAssignedToName(String assignedToName) { this.assignedToName = assignedToName; }
+    public boolean isPurchase() { return isPurchase; }
+    public void setPurchase(boolean purchase) { isPurchase = purchase; }
+    public Long getEstimatedAmountInMillimes() { return estimatedAmountInMillimes; }
+    public void setEstimatedAmountInMillimes(Long amount) { estimatedAmountInMillimes = amount; }
+    public String getBudgetTransactionId() { return budgetTransactionId; }
+    public void setBudgetTransactionId(String budgetTransactionId) {
+        this.budgetTransactionId = budgetTransactionId;
+    }
     public String getClaimedBy() { return claimedBy; }
     public void setClaimedBy(String claimedBy) { this.claimedBy = claimedBy; }
     public String getClaimedByName() { return claimedByName; }

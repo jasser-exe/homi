@@ -1,6 +1,7 @@
 package com.homi.app.data.repositories;
 
 import com.homi.app.data.models.BudgetTransaction;
+import com.google.firebase.Timestamp;
 
 import org.junit.Test;
 
@@ -46,12 +47,43 @@ public class BudgetCalculatorTest {
         assertEquals(0L, summary.getRemainingBalance());
     }
 
+    @Test
+    public void calculatesBalanceAfterEachTransactionInDateOrder() {
+        BudgetTransaction firstDeposit = transaction(BudgetTransaction.TYPE_DEPOSIT,
+                BudgetTransaction.CATEGORY_FUNDS, 50000L, "admin", 10L);
+        BudgetTransaction firstSpend = transaction(BudgetTransaction.TYPE_SPEND,
+                BudgetTransaction.CATEGORY_GROCERIES, 10000L, "member", 20L);
+        BudgetTransaction secondDeposit = transaction(BudgetTransaction.TYPE_DEPOSIT,
+                BudgetTransaction.CATEGORY_FUNDS, 20000L, "admin", 30L);
+        BudgetTransaction secondSpend = transaction(BudgetTransaction.TYPE_SPEND,
+                BudgetTransaction.CATEGORY_BILLS, 5000L, "member", 40L);
+
+        BudgetCalculator.Summary summary = BudgetCalculator.calculate(Arrays.asList(
+                secondSpend, secondDeposit, firstSpend, firstDeposit));
+
+        assertEquals(Long.valueOf(50000L),
+                summary.getBalanceAfterTransactions().get(firstDeposit.getId()));
+        assertEquals(Long.valueOf(40000L),
+                summary.getBalanceAfterTransactions().get(firstSpend.getId()));
+        assertEquals(Long.valueOf(60000L),
+                summary.getBalanceAfterTransactions().get(secondDeposit.getId()));
+        assertEquals(Long.valueOf(55000L),
+                summary.getBalanceAfterTransactions().get(secondSpend.getId()));
+    }
+
     private BudgetTransaction transaction(String type, String category, long amount, String uid) {
+        return transaction(type, category, amount, uid, 1L);
+    }
+
+    private BudgetTransaction transaction(String type, String category, long amount, String uid,
+                                          long dateSeconds) {
         BudgetTransaction transaction = new BudgetTransaction();
+        transaction.setId(uid + "-" + category + "-" + dateSeconds);
         transaction.setType(type);
         transaction.setCategory(category);
         transaction.setAmountInMillimes(amount);
         transaction.setCreatedBy(uid);
+        transaction.setDate(new Timestamp(dateSeconds, 0));
         return transaction;
     }
 }

@@ -62,5 +62,24 @@
             android:layout_marginTop="@dimen/space_xsmall"
             android:textColor="@color/text_secondary"
             android:textSize="@dimen/text_secondary" />
+
+        <TextView
+            android:id="@+id/budgetTransactionFromTask"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xsmall"
+            android:text="@string/budget_from_task"
+            android:textColor="@color/primary"
+            android:textSize="@dimen/text_secondary"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/budgetTransactionBalanceAfter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xsmall"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_secondary"
+            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

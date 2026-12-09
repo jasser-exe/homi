@@ -33,6 +33,7 @@ public class BudgetRepository {
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
     private final GroupRepository groupRepository = new GroupRepository();
+    private final ActivityRepository activityRepository = new ActivityRepository();
     private ListenerRegistration transactionsRegistration;
 
     public interface Callback<T> {
@@ -63,6 +64,26 @@ public class BudgetRepository {
                             Timestamp date, Callback<BudgetTransaction> callback) {
         saveTransaction(groupId, BudgetTransaction.TYPE_SPEND, title, amountInMillimes,
                 category, date, callback);
+    }
+
+    public void getSummary(String groupId, Callback<BudgetCalculator.Summary> callback) {
+        if (!isValidGroupId(groupId)) {
+            callback.onError("This group could not be found.");
+            return;
+        }
+        if (auth.getCurrentUser() == null) {
+            callback.onError("Please log in again to view the group budget.");
+            return;
+        }
+        budgetCollection(groupId).get(Source.SERVER)
+                .addOnSuccessListener(snapshot -> {
+                    try {
+                        callback.onSuccess(BudgetCalculator.calculate(mapTransactions(snapshot)));
+                    } catch (ArithmeticException | IllegalArgumentException exception) {
+                        callback.onError("The current budget could not be calculated.");
+                    }
+                })
+                .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
     }
 
     public void listenToTransactions(String groupId, TransactionsListener listener) {
@@ -214,11 +235,23 @@ public class BudgetRepository {
         data.put("date", transaction.getDate());
         data.put("createdBy", transaction.getCreatedBy());
         data.put("createdByName", transaction.getCreatedByName());
+        if (transaction.getTaskId() != null) {
+            data.put("taskId", transaction.getTaskId());
+        }
         data.put("createdAt", FieldValue.serverTimestamp());
 
         reference.set(data)
                 .addOnSuccessListener(unused -> {
                     transaction.setId(reference.getId());
+                    boolean deposit = BudgetTransaction.TYPE_DEPOSIT.equals(transaction.getType());
+                    String description = ActivityRepository.limitDescription(
+                            transaction.getCreatedByName()
+                                    + (deposit ? " added funds: '" : " recorded expense: '")
+                                    + transaction.getTitle() + "'");
+                    activityRepository.logActivity(groupId,
+                            deposit ? ActivityRepository.FUNDS_ADDED
+                                    : ActivityRepository.EXPENSE_ADDED,
+                            description);
                     callback.onSuccess(transaction);
                 })
                 .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
@@ -240,6 +273,7 @@ public class BudgetRepository {
             transaction.setDate(document.getTimestamp("date"));
             transaction.setCreatedBy(document.getString("createdBy"));
             transaction.setCreatedByName(document.getString("createdByName"));
+            transaction.setTaskId(document.getString("taskId"));
             transaction.setCreatedAt(document.getTimestamp("createdAt"));
             transactions.add(transaction);
         }

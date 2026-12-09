@@ -2,6 +2,7 @@ package com.homi.app.data.repositories;
 
 import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.FirebaseTooManyRequestsException;
+import com.google.firebase.Timestamp;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.DocumentReference;
@@ -12,7 +13,9 @@ import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QuerySnapshot;
+import com.google.firebase.firestore.Source;
 import com.homi.app.data.firebase.FirebaseManager;
+import com.homi.app.data.models.BudgetTransaction;
 import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
@@ -26,6 +29,7 @@ import java.util.Map;
 public class TaskRepository {
     private static final String GROUPS_COLLECTION = "groups";
     private static final String TASKS_COLLECTION = "tasks";
+    private static final String BUDGET_COLLECTION = "budgetTransactions";
     private static final int MAX_TITLE_LENGTH = 120;
     private static final int MAX_DESCRIPTION_LENGTH = 1000;
     private static final String CLAIM_FAILED = "Someone else already took this task";
@@ -34,6 +38,7 @@ public class TaskRepository {
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
     private final GroupRepository groupRepository = new GroupRepository();
+    private final ActivityRepository activityRepository = new ActivityRepository();
     private ListenerRegistration tasksRegistration;
 
     public interface Callback<T> {
@@ -148,6 +153,11 @@ public class TaskRepository {
             callback.onError("Choose a valid group member for this task.");
             return;
         }
+        Long estimate = task.getEstimatedAmountInMillimes();
+        if (estimate != null && (!task.isPurchase() || estimate <= 0)) {
+            callback.onError("Purchase estimates must be positive and belong to purchase tasks.");
+            return;
+        }
         FirebaseUser currentUser = auth.getCurrentUser();
         if (currentUser == null) {
             callback.onError("Please log in again before creating a task.");
@@ -179,6 +189,9 @@ public class TaskRepository {
                 data.put("createdByName", member.getDisplayName());
                 data.put("assignedTo", task.getAssignedTo());
                 data.put("assignedToName", task.getAssignedToName());
+                data.put("isPurchase", task.isPurchase());
+                data.put("estimatedAmountInMillimes", task.getEstimatedAmountInMillimes());
+                data.put("budgetTransactionId", null);
                 data.put("claimedBy", null);
                 data.put("claimedByName", null);
                 data.put("completedBy", null);
@@ -189,6 +202,9 @@ public class TaskRepository {
                 reference.set(data)
                         .addOnSuccessListener(unused -> {
                             task.setId(reference.getId());
+                            activityRepository.logActivity(groupId, ActivityRepository.TASK_CREATED,
+                                    ActivityRepository.limitDescription(member.getDisplayName()
+                                            + " created '" + task.getTitle() + "'"));
                             callback.onSuccess(task);
                         })
                         .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
@@ -270,31 +286,8 @@ public class TaskRepository {
             @Override
             public void onSuccess(GroupMember member) {
                 DocumentReference reference = taskReference(groupId, taskId);
-                firestore.runTransaction(transaction -> {
-                    DocumentSnapshot snapshot = transaction.get(reference);
-                    if (!snapshot.exists()
-                            || !Task.STATUS_TODO.equals(snapshot.getString("status"))
-                            || snapshot.getString("claimedBy") != null) {
-                        return CLAIM_FAILED;
-                    }
-                    String assignedTo = snapshot.getString("assignedTo");
-                    if (assignedTo != null && !currentUser.getUid().equals(assignedTo)) {
-                        return WRONG_ASSIGNEE;
-                    }
-                    transaction.update(reference, "status", Task.STATUS_IN_PROGRESS,
-                            "claimedBy", currentUser.getUid(),
-                            "claimedByName", member.getDisplayName(),
-                            "updatedAt", FieldValue.serverTimestamp());
-                    return "claimed";
-                }).addOnSuccessListener(result -> {
-                    if (CLAIM_FAILED.equals(result)) {
-                        callback.onError(CLAIM_FAILED);
-                    } else if (WRONG_ASSIGNEE.equals(result)) {
-                        callback.onError(WRONG_ASSIGNEE);
-                    } else {
-                        callback.onSuccess(null);
-                    }
-                }).addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+                runClaimTransaction(groupId, taskId, reference, currentUser, member,
+                        callback, true);
             }
 
             @Override
@@ -366,26 +359,8 @@ public class TaskRepository {
             @Override
             public void onSuccess(GroupMember member) {
                 DocumentReference reference = taskReference(groupId, taskId);
-                firestore.runTransaction(transaction -> {
-                    DocumentSnapshot snapshot = transaction.get(reference);
-                    if (!snapshot.exists()
-                            || !Task.STATUS_IN_PROGRESS.equals(snapshot.getString("status"))
-                            || !currentUser.getUid().equals(snapshot.getString("claimedBy"))) {
-                        return "not_claimed";
-                    }
-                    transaction.update(reference, "status", Task.STATUS_COMPLETED,
-                            "completedBy", currentUser.getUid(),
-                            "completedByName", member.getDisplayName(),
-                            "completedAt", FieldValue.serverTimestamp(),
-                            "updatedAt", FieldValue.serverTimestamp());
-                    return "completed";
-                }).addOnSuccessListener(result -> {
-                    if ("completed".equals(result)) {
-                        callback.onSuccess(null);
-                    } else {
-                        callback.onError("Only the member who took this task can mark it as done.");
-                    }
-                }).addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+                runCompleteTransaction(groupId, taskId, reference, currentUser, member,
+                        callback, true);
             }
 
             @Override
@@ -393,6 +368,216 @@ public class TaskRepository {
                 callback.onError(friendlyMessage);
             }
         });
+    }
+
+    public void completePurchaseFromBudget(String groupId, String taskId, long amountInMillimes,
+                                           String category, Callback<Void> callback) {
+        if (!isValidTaskReference(groupId, taskId)) {
+            callback.onError("This task could not be found.");
+            return;
+        }
+        if (amountInMillimes <= 0 || !BudgetTransaction.isSpendingCategory(category)) {
+            callback.onError("Enter a valid amount and category.");
+            return;
+        }
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser == null) {
+            callback.onError("Please log in again before completing a task.");
+            return;
+        }
+
+        withCurrentMember(groupId, new Callback<GroupMember>() {
+            @Override
+            public void onSuccess(GroupMember member) {
+                boolean canSpend = Group.ROLE_ADMIN.equals(member.getRole()) || member.isCanSpend();
+                if (!canSpend) {
+                    callback.onError("Ask the admin for spending permission.");
+                    return;
+                }
+                new BudgetRepository().getSummary(groupId,
+                        new BudgetRepository.Callback<BudgetCalculator.Summary>() {
+                            @Override
+                            public void onSuccess(BudgetCalculator.Summary summary) {
+                                if (amountInMillimes > summary.getRemainingBalance()) {
+                                    callback.onError(
+                                            "This expense is more than the available budget.");
+                                    return;
+                                }
+                                savePurchaseCompletion(groupId, taskId, currentUser, member,
+                                        amountInMillimes, category, callback);
+                            }
+
+                            @Override
+                            public void onError(String friendlyMessage) {
+                                callback.onError(friendlyMessage);
+                            }
+                        });
+            }
+
+            @Override
+            public void onError(String friendlyMessage) {
+                callback.onError(friendlyMessage);
+            }
+        });
+    }
+
+    private void savePurchaseCompletion(String groupId, String taskId, FirebaseUser currentUser,
+                                        GroupMember member, long amountInMillimes, String category,
+                                        Callback<Void> callback) {
+        DocumentReference taskReference = taskReference(groupId, taskId);
+        taskReference.get(Source.SERVER).addOnSuccessListener(taskSnapshot -> {
+            if (!taskSnapshot.exists()
+                    || !Boolean.TRUE.equals(taskSnapshot.getBoolean("isPurchase"))
+                    || !Task.STATUS_IN_PROGRESS.equals(taskSnapshot.getString("status"))
+                    || !currentUser.getUid().equals(taskSnapshot.getString("claimedBy"))) {
+                callback.onError("Only the member who took this purchase task can complete it.");
+                return;
+            }
+
+            String taskTitle = taskSnapshot.getString("title");
+            if (isBlank(taskTitle)) {
+                callback.onError("This task could not be found.");
+                return;
+            }
+            DocumentReference transactionReference = firestore.collection(GROUPS_COLLECTION)
+                    .document(groupId).collection(BUDGET_COLLECTION).document();
+            Timestamp transactionDate = Timestamp.now();
+            Map<String, Object> transactionData = new HashMap<>();
+            transactionData.put("type", BudgetTransaction.TYPE_SPEND);
+            transactionData.put("title", "Task: " + taskTitle);
+            transactionData.put("amountInMillimes", amountInMillimes);
+            transactionData.put("category", category);
+            transactionData.put("date", transactionDate);
+            transactionData.put("createdBy", currentUser.getUid());
+            transactionData.put("createdByName", member.getDisplayName());
+            transactionData.put("taskId", taskId);
+            transactionData.put("createdAt", FieldValue.serverTimestamp());
+
+            commitPurchaseCompletion(groupId, taskId, taskTitle, taskReference,
+                    transactionReference, transactionData, currentUser, member, callback, true);
+        }).addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+    }
+
+    private void runClaimTransaction(String groupId, String taskId, DocumentReference reference,
+                                     FirebaseUser currentUser, GroupMember member,
+                                     Callback<Void> callback, boolean includeActivity) {
+        firestore.runTransaction(transaction -> {
+            DocumentSnapshot snapshot = transaction.get(reference);
+            if (!snapshot.exists()
+                    || !Task.STATUS_TODO.equals(snapshot.getString("status"))
+                    || snapshot.getString("claimedBy") != null) {
+                return CLAIM_FAILED;
+            }
+            String assignedTo = snapshot.getString("assignedTo");
+            if (assignedTo != null && !currentUser.getUid().equals(assignedTo)) {
+                return WRONG_ASSIGNEE;
+            }
+            transaction.update(reference, "status", Task.STATUS_IN_PROGRESS,
+                    "claimedBy", currentUser.getUid(),
+                    "claimedByName", member.getDisplayName(),
+                    "updatedAt", FieldValue.serverTimestamp());
+            if (includeActivity) {
+                String taskTitle = snapshot.getString("title");
+                String description = ActivityRepository.limitDescription(
+                        member.getDisplayName() + " took '"
+                                + (taskTitle == null ? "a task" : taskTitle) + "'");
+                activityRepository.addToTransaction(transaction, groupId, currentUser.getUid(),
+                        member.getDisplayName(), ActivityRepository.TASK_TAKEN, description);
+            }
+            return "claimed";
+        }).addOnSuccessListener(result -> {
+            if (CLAIM_FAILED.equals(result)) {
+                callback.onError(CLAIM_FAILED);
+            } else if (WRONG_ASSIGNEE.equals(result)) {
+                callback.onError(WRONG_ASSIGNEE);
+            } else {
+                callback.onSuccess(null);
+            }
+        }).addOnFailureListener(exception -> {
+            if (includeActivity) {
+                runClaimTransaction(groupId, taskId, reference, currentUser, member,
+                        callback, false);
+            } else {
+                callback.onError(friendlyMessage(exception));
+            }
+        });
+    }
+
+    private void runCompleteTransaction(String groupId, String taskId, DocumentReference reference,
+                                        FirebaseUser currentUser, GroupMember member,
+                                        Callback<Void> callback, boolean includeActivity) {
+        firestore.runTransaction(transaction -> {
+            DocumentSnapshot snapshot = transaction.get(reference);
+            if (!snapshot.exists()
+                    || !Task.STATUS_IN_PROGRESS.equals(snapshot.getString("status"))
+                    || !currentUser.getUid().equals(snapshot.getString("claimedBy"))) {
+                return "not_claimed";
+            }
+            transaction.update(reference, "status", Task.STATUS_COMPLETED,
+                    "completedBy", currentUser.getUid(),
+                    "completedByName", member.getDisplayName(),
+                    "completedAt", FieldValue.serverTimestamp(),
+                    "updatedAt", FieldValue.serverTimestamp());
+            if (includeActivity) {
+                String taskTitle = snapshot.getString("title");
+                String description = ActivityRepository.limitDescription(
+                        member.getDisplayName() + " completed '"
+                                + (taskTitle == null ? "a task" : taskTitle) + "'");
+                activityRepository.addToTransaction(transaction, groupId, currentUser.getUid(),
+                        member.getDisplayName(), ActivityRepository.TASK_COMPLETED, description);
+            }
+            return "completed";
+        }).addOnSuccessListener(result -> {
+            if ("completed".equals(result)) {
+                callback.onSuccess(null);
+            } else {
+                callback.onError("Only the member who took this task can mark it as done.");
+            }
+        }).addOnFailureListener(exception -> {
+            if (includeActivity) {
+                runCompleteTransaction(groupId, taskId, reference, currentUser, member,
+                        callback, false);
+            } else {
+                callback.onError(friendlyMessage(exception));
+            }
+        });
+    }
+
+    private void commitPurchaseCompletion(String groupId, String taskId, String taskTitle,
+                                          DocumentReference taskReference,
+                                          DocumentReference transactionReference,
+                                          Map<String, Object> transactionData,
+                                          FirebaseUser currentUser, GroupMember member,
+                                          Callback<Void> callback, boolean includeActivity) {
+        com.google.firebase.firestore.WriteBatch batch = firestore.batch();
+        batch.update(taskReference,
+                "status", Task.STATUS_COMPLETED,
+                "completedBy", currentUser.getUid(),
+                "completedByName", member.getDisplayName(),
+                "completedAt", FieldValue.serverTimestamp(),
+                "budgetTransactionId", transactionReference.getId(),
+                "updatedAt", FieldValue.serverTimestamp());
+        batch.set(transactionReference, transactionData);
+        if (includeActivity) {
+            String taskDescription = ActivityRepository.limitDescription(
+                    member.getDisplayName() + " completed '" + taskTitle + "'");
+            String expenseDescription = ActivityRepository.limitDescription(
+                    member.getDisplayName() + " added an expense for '" + taskTitle + "'");
+            activityRepository.addToBatch(batch, groupId, currentUser.getUid(),
+                    member.getDisplayName(), ActivityRepository.TASK_COMPLETED, taskDescription);
+            activityRepository.addToBatch(batch, groupId, currentUser.getUid(),
+                    member.getDisplayName(), ActivityRepository.EXPENSE_ADDED, expenseDescription);
+        }
+        batch.commit().addOnSuccessListener(unused -> callback.onSuccess(null))
+                .addOnFailureListener(exception -> {
+                    if (includeActivity) {
+                        commitPurchaseCompletion(groupId, taskId, taskTitle, taskReference,
+                                transactionReference, transactionData, currentUser, member,
+                                callback, false);
+                    } else {
+                        callback.onError(friendlyMessage(exception));
+                    }
+                });
     }
 
     public void getTask(String groupId, String taskId, Callback<Task> callback) {
@@ -532,6 +717,10 @@ public class TaskRepository {
         task.setCreatedByName(document.getString("createdByName"));
         task.setAssignedTo(document.getString("assignedTo"));
         task.setAssignedToName(document.getString("assignedToName"));
+        Boolean isPurchase = document.getBoolean("isPurchase");
+        task.setPurchase(Boolean.TRUE.equals(isPurchase));
+        task.setEstimatedAmountInMillimes(document.getLong("estimatedAmountInMillimes"));
+        task.setBudgetTransactionId(document.getString("budgetTransactionId"));
         task.setClaimedBy(document.getString("claimedBy"));
         task.setClaimedByName(document.getString("claimedByName"));
         task.setCompletedBy(document.getString("completedBy"));
