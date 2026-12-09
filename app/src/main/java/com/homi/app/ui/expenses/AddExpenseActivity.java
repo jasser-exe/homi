@@ -4,7 +4,6 @@ import android.app.DatePickerDialog;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ArrayAdapter;
-import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -12,47 +11,34 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.checkbox.MaterialCheckBox;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.Timestamp;
-import com.google.firebase.auth.FirebaseUser;
 import com.homi.app.R;
-import com.homi.app.data.models.Expense;
-import com.homi.app.data.models.GroupMember;
-import com.homi.app.data.repositories.AuthRepository;
-import com.homi.app.data.repositories.ExpenseRepository;
-import com.homi.app.data.repositories.GroupRepository;
+import com.homi.app.data.models.BudgetTransaction;
+import com.homi.app.data.repositories.BudgetCalculator;
+import com.homi.app.data.repositories.BudgetRepository;
 import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.SessionManager;
 
-import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 public class AddExpenseActivity extends AppCompatActivity {
-    private final ExpenseRepository expenseRepository = new ExpenseRepository();
-    private final GroupRepository groupRepository = new GroupRepository();
-    private final List<GroupMember> members = new ArrayList<>();
-    private final Map<String, MaterialCheckBox> participantChecks = new HashMap<>();
+    private final BudgetRepository budgetRepository = new BudgetRepository();
     private TextInputLayout titleLayout;
     private TextInputEditText titleInput;
     private TextInputLayout amountLayout;
     private TextInputEditText amountInput;
     private TextInputLayout categoryLayout;
     private MaterialAutoCompleteTextView categoryInput;
-    private TextInputLayout payerLayout;
-    private MaterialAutoCompleteTextView payerInput;
-    private LinearLayout participantsContainer;
-    private TextView participantsError;
     private TextView selectedDateText;
+    private TextView remainingBalanceText;
     private ProgressBar progressIndicator;
+    private MaterialButton dateButton;
     private MaterialButton saveButton;
     private String groupId;
-    private String selectedPayerUid;
+    private String selectedCategory;
     private Timestamp expenseDate;
     private boolean loading;
 
@@ -67,29 +53,24 @@ public class AddExpenseActivity extends AppCompatActivity {
         amountInput = findViewById(R.id.expenseAmountInput);
         categoryLayout = findViewById(R.id.expenseCategoryLayout);
         categoryInput = findViewById(R.id.expenseCategoryInput);
-        payerLayout = findViewById(R.id.expensePayerLayout);
-        payerInput = findViewById(R.id.expensePayerInput);
-        participantsContainer = findViewById(R.id.participantsContainer);
-        participantsError = findViewById(R.id.participantsError);
         selectedDateText = findViewById(R.id.expenseSelectedDate);
+        remainingBalanceText = findViewById(R.id.expenseRemainingBalance);
         progressIndicator = findViewById(R.id.progressIndicator);
+        dateButton = findViewById(R.id.expenseDateButton);
         saveButton = findViewById(R.id.saveExpenseButton);
 
-        ArrayAdapter<String> categories = new ArrayAdapter<>(this,
+        categoryInput.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_list_item_1,
-                getResources().getStringArray(R.array.expense_category_labels));
-        categoryInput.setAdapter(categories);
-        categoryInput.setOnItemClickListener((parent, view, position, id) ->
-                categoryLayout.setError(null));
-        payerInput.setOnItemClickListener((parent, view, position, id) -> {
-            selectedPayerUid = members.get(position).getUid();
-            payerLayout.setError(null);
+                getResources().getStringArray(R.array.budget_category_labels)));
+        categoryInput.setOnItemClickListener((parent, view, position, id) -> {
+            selectedCategory = spendingCategories()[position];
+            categoryLayout.setError(null);
         });
 
         expenseDate = todayAtMidnight();
         updateDateLabel();
-        findViewById(R.id.expenseDateButton).setOnClickListener(v -> showDatePicker());
-        saveButton.setOnClickListener(v -> saveExpense());
+        dateButton.setOnClickListener(view -> showDatePicker());
+        saveButton.setOnClickListener(view -> saveExpense());
 
         groupId = new SessionManager(this).getActiveGroupId();
         if (groupId == null || groupId.trim().isEmpty()) {
@@ -97,63 +78,41 @@ public class AddExpenseActivity extends AppCompatActivity {
             finish();
             return;
         }
-        setLoading(true);
-        groupRepository.getMembers(groupId, new GroupRepository.Callback<List<GroupMember>>() {
-            @Override
-            public void onSuccess(List<GroupMember> result) {
-                if (isFinishing()) {
-                    return;
-                }
-                members.clear();
-                members.addAll(result);
-                setupMembers();
-                setLoading(false);
-                if (members.isEmpty()) {
-                    Toast.makeText(AddExpenseActivity.this,
-                            R.string.expense_error_members, Toast.LENGTH_LONG).show();
-                    saveButton.setEnabled(false);
-                }
-            }
-
-            @Override
-            public void onError(String friendlyMessage) {
-                setLoading(false);
-                Toast.makeText(AddExpenseActivity.this,
-                        friendlyMessage, Toast.LENGTH_LONG).show();
-                finish();
-            }
-        });
     }
 
-    private void setupMembers() {
-        List<String> names = new ArrayList<>();
-        FirebaseUser currentUser = new AuthRepository().getCurrentUser();
-        int currentUserPosition = -1;
-        for (int i = 0; i < members.size(); i++) {
-            GroupMember member = members.get(i);
-            names.add(member.getDisplayName());
-            if (currentUser != null && currentUser.getUid().equals(member.getUid())) {
-                currentUserPosition = i;
-            }
-
-            MaterialCheckBox checkBox = new MaterialCheckBox(this);
-            checkBox.setText(member.getDisplayName());
-            checkBox.setTextColor(getColor(R.color.text_primary));
-            checkBox.setChecked(true);
-            checkBox.setOnCheckedChangeListener((button, checked) ->
-                    participantsError.setVisibility(View.GONE));
-            participantChecks.put(member.getUid(), checkBox);
-            participantsContainer.addView(checkBox);
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (groupId == null || groupId.trim().isEmpty()) {
+            return;
         }
+        budgetRepository.listenToTransactions(groupId,
+                new BudgetRepository.TransactionsListener() {
+                    @Override
+                    public void onTransactions(java.util.List<BudgetTransaction> transactions) {
+                        try {
+                            long remaining = BudgetCalculator.calculate(transactions)
+                                    .getRemainingBalance();
+                            remainingBalanceText.setText(getString(R.string.budget_remaining_value,
+                                    CurrencyUtils.formatMillimes(remaining)));
+                        } catch (ArithmeticException | IllegalArgumentException exception) {
+                            remainingBalanceText.setText(R.string.budget_calculation_error);
+                        }
+                    }
 
-        ArrayAdapter<String> payers = new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1, names);
-        payerInput.setAdapter(payers);
-        if (!members.isEmpty()) {
-            int payerPosition = currentUserPosition >= 0 ? currentUserPosition : 0;
-            selectedPayerUid = members.get(payerPosition).getUid();
-            payerInput.setText(names.get(payerPosition), false);
-        }
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        remainingBalanceText.setText(R.string.budget_calculation_error);
+                        Toast.makeText(AddExpenseActivity.this, friendlyMessage,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    @Override
+    protected void onStop() {
+        budgetRepository.removeTransactionsListener();
+        super.onStop();
     }
 
     private void saveExpense() {
@@ -163,16 +122,14 @@ public class AddExpenseActivity extends AppCompatActivity {
         titleLayout.setError(null);
         amountLayout.setError(null);
         categoryLayout.setError(null);
-        payerLayout.setError(null);
-        participantsError.setVisibility(View.GONE);
 
         String title = textOf(titleInput).trim();
         if (title.isEmpty()) {
-            titleLayout.setError(getString(R.string.expense_error_title));
+            titleLayout.setError(getString(R.string.budget_error_title));
             return;
         }
-        if (title.length() > 160) {
-            titleLayout.setError(getString(R.string.expense_error_title_too_long));
+        if (selectedCategory == null) {
+            categoryLayout.setError(getString(R.string.budget_error_category));
             return;
         }
 
@@ -180,84 +137,34 @@ public class AddExpenseActivity extends AppCompatActivity {
         try {
             amountInMillimes = CurrencyUtils.parseToMillimes(textOf(amountInput));
         } catch (IllegalArgumentException exception) {
-            amountLayout.setError(getString(R.string.expense_error_amount));
+            amountLayout.setError(getString(R.string.budget_error_amount));
             return;
         }
-
-        String category = categoryForLabel(categoryInput.getText() == null
-                ? "" : categoryInput.getText().toString());
-        if (category == null) {
-            categoryLayout.setError(getString(R.string.expense_error_category));
-            return;
-        }
-        if (selectedPayerUid == null) {
-            payerLayout.setError(getString(R.string.expense_error_payer));
-            return;
-        }
-
-        List<String> participants = new ArrayList<>();
-        for (Map.Entry<String, MaterialCheckBox> entry : participantChecks.entrySet()) {
-            if (entry.getValue().isChecked()) {
-                participants.add(entry.getKey());
-            }
-        }
-        if (participants.isEmpty()) {
-            participantsError.setText(R.string.expense_error_participants);
-            participantsError.setVisibility(View.VISIBLE);
-            return;
-        }
-
-        Expense expense = new Expense();
-        expense.setTitle(title);
-        expense.setAmountInMillimes(amountInMillimes);
-        expense.setCategory(category);
-        expense.setPaidBy(selectedPayerUid);
-        expense.setParticipants(participants);
-        // The helper assigns leftover millimes to participant IDs in sorted order.
-        expense.setShares(CurrencyUtils.splitEqually(amountInMillimes, participants));
-        expense.setDate(expenseDate);
 
         setLoading(true);
-        expenseRepository.addExpense(groupId, expense,
-                new ExpenseRepository.Callback<Expense>() {
+        budgetRepository.addSpending(groupId, title, amountInMillimes,
+                selectedCategory, expenseDate, new BudgetRepository.Callback<BudgetTransaction>() {
                     @Override
-                    public void onSuccess(Expense result) {
-                        Toast.makeText(AddExpenseActivity.this,
-                                R.string.expense_created, Toast.LENGTH_SHORT).show();
+                    public void onSuccess(BudgetTransaction transaction) {
+                        Toast.makeText(AddExpenseActivity.this, R.string.budget_expense_saved,
+                                Toast.LENGTH_SHORT).show();
                         finish();
                     }
 
                     @Override
                     public void onError(String friendlyMessage) {
                         setLoading(false);
-                        Toast.makeText(AddExpenseActivity.this,
-                                friendlyMessage, Toast.LENGTH_LONG).show();
+                        Toast.makeText(AddExpenseActivity.this, friendlyMessage,
+                                Toast.LENGTH_LONG).show();
                     }
                 });
     }
 
-    private String categoryForLabel(String selectedLabel) {
-        String[] labels = getResources().getStringArray(R.array.expense_category_labels);
-        String[] categories = {
-                Expense.CATEGORY_GROCERIES,
-                Expense.CATEGORY_BILLS,
-                Expense.CATEGORY_TRANSPORT,
-                Expense.CATEGORY_RENT,
-                Expense.CATEGORY_HOUSEHOLD,
-                Expense.CATEGORY_ENTERTAINMENT,
-                Expense.CATEGORY_OTHER
-        };
-        for (int i = 0; i < labels.length; i++) {
-            if (labels[i].equals(selectedLabel)) {
-                return categories[i];
-            }
-        }
-        return null;
-    }
-
     private void showDatePicker() {
         Calendar initial = Calendar.getInstance();
-        initial.setTime(expenseDate.toDate());
+        if (expenseDate != null) {
+            initial.setTime(expenseDate.toDate());
+        }
         new DatePickerDialog(this, (picker, year, month, day) -> {
             Calendar selected = Calendar.getInstance();
             selected.set(year, month, day, 0, 0, 0);
@@ -282,10 +189,26 @@ public class AddExpenseActivity extends AppCompatActivity {
                 .format(expenseDate.toDate()));
     }
 
-    private void setLoading(boolean loading) {
-        this.loading = loading;
-        progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
-        saveButton.setEnabled(!loading);
+    private String[] spendingCategories() {
+        return new String[]{
+                BudgetTransaction.CATEGORY_GROCERIES,
+                BudgetTransaction.CATEGORY_BILLS,
+                BudgetTransaction.CATEGORY_TRANSPORT,
+                BudgetTransaction.CATEGORY_RENT,
+                BudgetTransaction.CATEGORY_HOUSEHOLD,
+                BudgetTransaction.CATEGORY_ENTERTAINMENT,
+                BudgetTransaction.CATEGORY_OTHER
+        };
+    }
+
+    private void setLoading(boolean isLoading) {
+        loading = isLoading;
+        progressIndicator.setVisibility(isLoading ? View.VISIBLE : View.GONE);
+        saveButton.setEnabled(!isLoading);
+        dateButton.setEnabled(!isLoading);
+        categoryInput.setEnabled(!isLoading);
+        titleInput.setEnabled(!isLoading);
+        amountInput.setEnabled(!isLoading);
     }
 
     private String textOf(TextInputEditText input) {

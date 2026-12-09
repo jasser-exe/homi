@@ -12,15 +12,12 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.Timestamp;
 import com.homi.app.R;
-import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
-import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.data.repositories.TaskRepository;
 import com.homi.app.utils.SessionManager;
@@ -42,15 +39,17 @@ public class TaskDetailsActivity extends AppCompatActivity {
     private TextInputEditText titleInput;
     private TextInputEditText descriptionInput;
     private Spinner assigneeSpinner;
-    private Spinner statusSpinner;
     private android.widget.RadioGroup priorityGroup;
     private MaterialButton dateButton;
     private TextView selectedDateText;
+    private TextView statusText;
+    private TextView completedInfoText;
     private TextView createdByText;
     private TextView createdAtText;
     private TextView updatedAtText;
     private MaterialButton saveButton;
-    private MaterialButton deleteButton;
+    private MaterialButton completeButton;
+    private MaterialButton reopenButton;
     private ProgressBar progressIndicator;
     private Task task;
     private Timestamp dueDate;
@@ -68,22 +67,24 @@ public class TaskDetailsActivity extends AppCompatActivity {
         titleInput = findViewById(R.id.titleInput);
         descriptionInput = findViewById(R.id.descriptionInput);
         assigneeSpinner = findViewById(R.id.assigneeSpinner);
-        statusSpinner = findViewById(R.id.statusSpinner);
         priorityGroup = findViewById(R.id.priorityGroup);
         dateButton = findViewById(R.id.dateButton);
         selectedDateText = findViewById(R.id.selectedDateText);
+        statusText = findViewById(R.id.statusText);
+        completedInfoText = findViewById(R.id.completedInfoText);
         createdByText = findViewById(R.id.createdByText);
         createdAtText = findViewById(R.id.createdAtText);
         updatedAtText = findViewById(R.id.updatedAtText);
         saveButton = findViewById(R.id.saveTaskButton);
-        deleteButton = findViewById(R.id.deleteTaskButton);
-        deleteButton.setVisibility(View.GONE);
+        completeButton = findViewById(R.id.completeTaskButton);
+        reopenButton = findViewById(R.id.reopenTaskButton);
         progressIndicator = findViewById(R.id.progressIndicator);
 
         dateButton.setOnClickListener(view -> showDatePicker());
         findViewById(R.id.clearDateButton).setOnClickListener(view -> clearDueDate());
         saveButton.setOnClickListener(view -> saveChanges());
-        deleteButton.setOnClickListener(view -> confirmDelete());
+        completeButton.setOnClickListener(view -> markTaskCompleted());
+        reopenButton.setOnClickListener(view -> reopenTask());
 
         groupId = new SessionManager(this).getActiveGroupId();
         String taskId = getIntent().getStringExtra(EXTRA_TASK_ID);
@@ -161,32 +162,34 @@ public class TaskDetailsActivity extends AppCompatActivity {
         } else {
             priorityGroup.check(R.id.priorityMedium);
         }
-        statusSpinner.setSelection(statusPosition(task.getStatus()));
         dueDate = task.getDueDate();
         updateDateLabel();
+        updateTaskStatusViews();
         createdByText.setText(getString(R.string.task_created_by, task.getCreatedBy()));
         createdAtText.setText(getString(R.string.task_created_at, formatDateTime(task.getCreatedAt())));
         updatedAtText.setText(getString(R.string.task_updated_at, formatDateTime(task.getUpdatedAt())));
-        updateDeletePermission();
         setLoading(false);
     }
 
-    private void updateDeletePermission() {
-        com.google.firebase.auth.FirebaseUser currentUser = new AuthRepository().getCurrentUser();
-        if (currentUser == null) {
-            return;
-        }
-        boolean canDelete = currentUser.getUid().equals(task.getCreatedBy());
-        if (!canDelete) {
-            for (GroupMember member : members) {
-                if (currentUser.getUid().equals(member.getUid())
-                        && Group.ROLE_ADMIN.equals(member.getRole())) {
-                    canDelete = true;
-                    break;
-                }
+    private void updateTaskStatusViews() {
+        boolean completed = Task.STATUS_COMPLETED.equals(task.getStatus());
+        if (completed) {
+            statusText.setText(R.string.status_completed);
+            if (task.getCompletedByName() == null || task.getCompletedByName().trim().isEmpty()
+                    || task.getCompletedAt() == null) {
+                completedInfoText.setText(R.string.task_completion_details_unavailable);
+            } else {
+                completedInfoText.setText(getString(R.string.task_completed_by_on,
+                        task.getCompletedByName(), formatDateTime(task.getCompletedAt())));
             }
+        } else if (Task.STATUS_IN_PROGRESS.equals(task.getStatus())) {
+            statusText.setText(R.string.status_in_progress);
+        } else {
+            statusText.setText(R.string.status_todo);
         }
-        deleteButton.setVisibility(canDelete ? View.VISIBLE : View.GONE);
+        completedInfoText.setVisibility(completed ? View.VISIBLE : View.GONE);
+        completeButton.setVisibility(completed ? View.GONE : View.VISIBLE);
+        reopenButton.setVisibility(completed ? View.VISIBLE : View.GONE);
     }
 
     private void saveChanges() {
@@ -213,7 +216,6 @@ public class TaskDetailsActivity extends AppCompatActivity {
         task.setAssignedTo(assignee.getUid());
         task.setAssignedToName(assignee.getDisplayName());
         task.setPriority(priorityForSelection());
-        task.setStatus(statusForPosition(statusSpinner.getSelectedItemPosition()));
         task.setDueDate(dueDate);
 
         setLoading(true);
@@ -234,30 +236,40 @@ public class TaskDetailsActivity extends AppCompatActivity {
         });
     }
 
-    private void confirmDelete() {
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.delete_task_title)
-                .setMessage(R.string.delete_task_confirmation)
-                .setNegativeButton(R.string.cancel, (dialog, which) -> dialog.dismiss())
-                .setPositiveButton(R.string.delete, (dialog, which) -> deleteTask())
-                .show();
-    }
-
-    private void deleteTask() {
+    private void markTaskCompleted() {
         setLoading(true);
-        taskRepository.deleteTask(groupId, task.getId(), new TaskRepository.Callback<Void>() {
+        taskRepository.markTaskCompleted(groupId, task.getId(), new TaskRepository.Callback<Void>() {
             @Override
             public void onSuccess(Void result) {
+                taskLoaded = false;
                 Toast.makeText(TaskDetailsActivity.this,
-                        R.string.task_deleted, Toast.LENGTH_SHORT).show();
-                finish();
+                        R.string.task_completed, Toast.LENGTH_SHORT).show();
+                loadTask(task.getId());
             }
 
             @Override
             public void onError(String friendlyMessage) {
                 setLoading(false);
+                Toast.makeText(TaskDetailsActivity.this, friendlyMessage, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void reopenTask() {
+        setLoading(true);
+        taskRepository.reopenTask(groupId, task.getId(), new TaskRepository.Callback<Void>() {
+            @Override
+            public void onSuccess(Void result) {
+                taskLoaded = false;
                 Toast.makeText(TaskDetailsActivity.this,
-                        friendlyMessage, Toast.LENGTH_LONG).show();
+                        R.string.task_reopened, Toast.LENGTH_SHORT).show();
+                loadTask(task.getId());
+            }
+
+            @Override
+            public void onError(String friendlyMessage) {
+                setLoading(false);
+                Toast.makeText(TaskDetailsActivity.this, friendlyMessage, Toast.LENGTH_LONG).show();
             }
         });
     }
@@ -304,26 +316,6 @@ public class TaskDetailsActivity extends AppCompatActivity {
         return Task.PRIORITY_MEDIUM;
     }
 
-    private String statusForPosition(int position) {
-        if (position == 1) {
-            return Task.STATUS_IN_PROGRESS;
-        }
-        if (position == 2) {
-            return Task.STATUS_COMPLETED;
-        }
-        return Task.STATUS_TODO;
-    }
-
-    private int statusPosition(String status) {
-        if (Task.STATUS_IN_PROGRESS.equals(status)) {
-            return 1;
-        }
-        if (Task.STATUS_COMPLETED.equals(status)) {
-            return 2;
-        }
-        return 0;
-    }
-
     private String formatDateTime(Timestamp timestamp) {
         return timestamp == null
                 ? getString(R.string.date_pending)
@@ -342,7 +334,10 @@ public class TaskDetailsActivity extends AppCompatActivity {
     private void setLoading(boolean loading) {
         progressIndicator.setVisibility(loading ? View.VISIBLE : View.GONE);
         saveButton.setEnabled(!loading);
-        deleteButton.setEnabled(!loading);
+        completeButton.setEnabled(!loading);
+        reopenButton.setEnabled(!loading);
+        dateButton.setEnabled(!loading);
+        findViewById(R.id.clearDateButton).setEnabled(!loading);
     }
 
     private String textOf(TextInputEditText input) {

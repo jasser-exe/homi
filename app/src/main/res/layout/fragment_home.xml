@@ -101,7 +101,7 @@
         </com.google.android.material.card.MaterialCardView>
 
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/homeExpenseSummaryCard"
+            android:id="@+id/homeBudgetSummaryCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_medium"
@@ -118,20 +118,20 @@
                 android:padding="@dimen/space_medium">
 
                 <TextView
-                    android:id="@+id/homeExpenseTotalText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/text_primary"
-                    android:textSize="@dimen/text_body"
-                    android:textStyle="bold" />
+                    android:text="@string/home_budget_heading"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="@dimen/text_body" />
 
                 <TextView
-                    android:id="@+id/homeExpenseBalanceText"
+                    android:id="@+id/homeBudgetRemainingText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xsmall"
                     android:textColor="@color/primary"
-                    android:textSize="@dimen/text_body" />
+                    android:textSize="@dimen/text_card_title"
+                    android:textStyle="bold" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

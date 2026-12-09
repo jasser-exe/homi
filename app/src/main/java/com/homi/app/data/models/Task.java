@@ -22,6 +22,9 @@ public class Task {
     private Timestamp dueDate;
     private Timestamp createdAt;
     private Timestamp updatedAt;
+    private Timestamp completedAt;
+    private String completedBy;
+    private String completedByName;
 
     public Task() {
     }
@@ -112,5 +115,29 @@ public class Task {
 
     public void setUpdatedAt(Timestamp updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Timestamp getCompletedAt() {
+        return completedAt;
+    }
+
+    public void setCompletedAt(Timestamp completedAt) {
+        this.completedAt = completedAt;
+    }
+
+    public String getCompletedBy() {
+        return completedBy;
+    }
+
+    public void setCompletedBy(String completedBy) {
+        this.completedBy = completedBy;
+    }
+
+    public String getCompletedByName() {
+        return completedByName;
+    }
+
+    public void setCompletedByName(String completedByName) {
+        this.completedByName = completedByName;
     }
 }

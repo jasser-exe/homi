@@ -2,9 +2,13 @@ package com.homi.app.ui.expenses;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -15,79 +19,84 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.ChipGroup;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.homi.app.R;
-import com.homi.app.adapters.ExpenseAdapter;
-import com.homi.app.adapters.MemberBalanceAdapter;
-import com.homi.app.data.models.Expense;
+import com.homi.app.adapters.BudgetAdapter;
+import com.homi.app.data.models.BudgetTransaction;
+import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
-import com.homi.app.data.models.Settlement;
 import com.homi.app.data.repositories.AuthRepository;
-import com.homi.app.data.repositories.ExpenseRepository;
+import com.homi.app.data.repositories.BudgetCalculator;
+import com.homi.app.data.repositories.BudgetRepository;
 import com.homi.app.data.repositories.GroupRepository;
-import com.homi.app.ui.expenses.AddExpenseActivity;
-import com.homi.app.ui.expenses.ExpenseDetailsActivity;
-import com.homi.app.ui.expenses.SettlementActivity;
 import com.homi.app.utils.CurrencyUtils;
 import com.homi.app.utils.SessionManager;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 public class ExpensesFragment extends Fragment {
-    private final ExpenseRepository expenseRepository = new ExpenseRepository();
+    private final BudgetRepository budgetRepository = new BudgetRepository();
     private final GroupRepository groupRepository = new GroupRepository();
-    private final List<Expense> expenses = new ArrayList<>();
-    private final List<Settlement> settlements = new ArrayList<>();
-    private final List<GroupMember> members = new ArrayList<>();
-    private ExpenseAdapter expenseAdapter;
-    private MemberBalanceAdapter balanceAdapter;
+    private final List<BudgetTransaction> transactions = new ArrayList<>();
+    private BudgetAdapter budgetAdapter;
     private ProgressBar progressIndicator;
-    private TextView emptyState;
-    private TextView totalSpendingText;
-    private TextView paidByMeText;
-    private TextView currentBalanceText;
+    private TextView depositedAmountText;
+    private TextView remainingBalanceText;
+    private TextView totalSpentText;
+    private TextView spentByMeText;
+    private TextView chartEmptyState;
+    private TextView historyEmptyState;
+    private TextView permissionHint;
+    private LinearLayout chartRows;
+    private MaterialButton addFundsButton;
+    private MaterialButton addExpenseButton;
+    private ChipGroup filters;
+    private ListenerRegistration membersRegistration;
     private String groupId;
     private String currentUserId;
-    private ListenerRegistration membersRegistration;
-    private boolean expensesLoaded;
-    private boolean settlementsLoaded;
-    private boolean membersLoaded;
-    private boolean expensesFailed;
-    private boolean settlementsFailed;
-    private boolean membersFailed;
-    private String expensesErrorMessage;
+    private String currentUserRole;
+    private boolean currentUserCanSpend;
+    private boolean transactionsLoaded;
+    private boolean permissionsLoaded;
+    private boolean transactionLoadFailed;
+    private boolean permissionLoadFailed;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_expenses, container, false);
-        totalSpendingText = view.findViewById(R.id.totalSpendingText);
-        paidByMeText = view.findViewById(R.id.paidByMeText);
-        currentBalanceText = view.findViewById(R.id.currentBalanceText);
-        progressIndicator = view.findViewById(R.id.progressIndicator);
-        emptyState = view.findViewById(R.id.emptyState);
-
-        RecyclerView expenseList = view.findViewById(R.id.expenseList);
-        expenseList.setLayoutManager(new LinearLayoutManager(requireContext()));
-        expenseAdapter = new ExpenseAdapter(this::openExpense);
-        expenseList.setAdapter(expenseAdapter);
-
-        RecyclerView memberBalanceList = view.findViewById(R.id.memberBalanceList);
-        memberBalanceList.setLayoutManager(new LinearLayoutManager(requireContext()));
-        balanceAdapter = new MemberBalanceAdapter();
-        memberBalanceList.setAdapter(balanceAdapter);
-
-        view.findViewById(R.id.addExpenseButton).setOnClickListener(v ->
+        depositedAmountText = view.findViewById(R.id.budgetDepositedAmount);
+        remainingBalanceText = view.findViewById(R.id.budgetRemainingBalance);
+        totalSpentText = view.findViewById(R.id.budgetTotalSpent);
+        spentByMeText = view.findViewById(R.id.budgetSpentByMe);
+        chartRows = view.findViewById(R.id.budgetChartRows);
+        chartEmptyState = view.findViewById(R.id.budgetChartEmptyState);
+        historyEmptyState = view.findViewById(R.id.budgetHistoryEmptyState);
+        permissionHint = view.findViewById(R.id.budgetPermissionHint);
+        progressIndicator = view.findViewById(R.id.budgetProgressIndicator);
+        addFundsButton = view.findViewById(R.id.addFundsButton);
+        addExpenseButton = view.findViewById(R.id.addBudgetExpenseButton);
+        filters = view.findViewById(R.id.budgetFilters);
+        filters.setOnCheckedChangeListener((group, checkedId) -> applyFilter());
+        addFundsButton.setOnClickListener(v ->
+                startActivity(new Intent(requireContext(), AddFundsActivity.class)));
+        addExpenseButton.setOnClickListener(v ->
                 startActivity(new Intent(requireContext(), AddExpenseActivity.class)));
-        view.findViewById(R.id.settleUpButton).setOnClickListener(v ->
-                startActivity(new Intent(requireContext(), SettlementActivity.class)));
-        FirebaseUser currentUser = new AuthRepository().getCurrentUser();
-        currentUserId = currentUser == null ? null : currentUser.getUid();
+
+        RecyclerView history = view.findViewById(R.id.budgetHistoryList);
+        history.setLayoutManager(new LinearLayoutManager(requireContext()));
+        history.setNestedScrollingEnabled(false);
+        budgetAdapter = new BudgetAdapter();
+        history.setAdapter(budgetAdapter);
         return view;
     }
 
@@ -95,100 +104,90 @@ public class ExpensesFragment extends Fragment {
     public void onStart() {
         super.onStart();
         groupId = new SessionManager(requireContext()).getActiveGroupId();
+        FirebaseUser currentUser = new AuthRepository().getCurrentUser();
+        currentUserId = currentUser == null ? null : currentUser.getUid();
         if (groupId == null || groupId.trim().isEmpty()) {
-            showError(getString(R.string.error_group_unavailable));
+            showLoadError(getString(R.string.error_group_unavailable));
             return;
         }
 
-        expenses.clear();
-        settlements.clear();
-        members.clear();
-        expensesLoaded = false;
-        settlementsLoaded = false;
-        membersLoaded = false;
-        expensesFailed = false;
-        settlementsFailed = false;
-        membersFailed = false;
-        expensesErrorMessage = null;
+        transactions.clear();
+        transactionsLoaded = false;
+        permissionsLoaded = false;
+        transactionLoadFailed = false;
+        permissionLoadFailed = false;
+        currentUserRole = null;
+        currentUserCanSpend = false;
         progressIndicator.setVisibility(View.VISIBLE);
-        emptyState.setVisibility(View.GONE);
-        expenseAdapter.submitExpenses(expenses);
-        balanceAdapter.submitBalances(members, new HashMap<>());
+        chartRows.removeAllViews();
+        historyEmptyState.setVisibility(View.GONE);
+        budgetAdapter.submitTransactions(transactions);
+        updateActionButtons();
 
-        expenseRepository.listenToExpenses(groupId, new ExpenseRepository.ExpensesListener() {
+        budgetRepository.listenToTransactions(groupId, new BudgetRepository.TransactionsListener() {
             @Override
-            public void onExpenses(List<Expense> result) {
+            public void onTransactions(List<BudgetTransaction> result) {
                 if (!isAdded()) {
                     return;
                 }
-                expensesFailed = false;
-                expenses.clear();
-                expenses.addAll(result);
-                expensesLoaded = true;
-                renderData();
+                transactionLoadFailed = false;
+                transactions.clear();
+                transactions.addAll(result);
+                transactionsLoaded = true;
+                renderBudget();
             }
 
             @Override
             public void onError(String friendlyMessage) {
-                expensesFailed = true;
-                expensesLoaded = true;
-                expensesErrorMessage = friendlyMessage;
+                if (!isAdded()) {
+                    return;
+                }
+                transactionLoadFailed = true;
+                transactionsLoaded = true;
                 showMessage(friendlyMessage);
-                renderData();
+                renderBudget();
             }
         });
-
-        expenseRepository.listenToSettlements(groupId,
-                new ExpenseRepository.SettlementsListener() {
-                    @Override
-                    public void onSettlements(List<Settlement> result) {
-                        if (!isAdded()) {
-                            return;
-                        }
-                        settlementsFailed = false;
-                        settlements.clear();
-                        settlements.addAll(result);
-                        settlementsLoaded = true;
-                        renderData();
-                    }
-
-                    @Override
-                    public void onError(String friendlyMessage) {
-                        settlementsFailed = true;
-                        settlementsLoaded = true;
-                        showMessage(friendlyMessage);
-                        renderData();
-                    }
-                });
 
         membersRegistration = groupRepository.listenToMembers(groupId,
                 new GroupRepository.MembersListener() {
                     @Override
-                    public void onMembers(List<GroupMember> result) {
+                    public void onMembers(List<GroupMember> members) {
                         if (!isAdded()) {
                             return;
                         }
-                        membersFailed = false;
-                        members.clear();
-                        members.addAll(result);
-                        membersLoaded = true;
-                        renderData();
+                        permissionLoadFailed = false;
+                        permissionsLoaded = true;
+                        currentUserRole = null;
+                        currentUserCanSpend = false;
+                        for (GroupMember member : members) {
+                            if (currentUserId != null && currentUserId.equals(member.getUid())) {
+                                currentUserRole = member.getRole();
+                                currentUserCanSpend = member.isCanSpend();
+                                break;
+                            }
+                        }
+                        updateActionButtons();
+                        updateProgress();
                     }
 
                     @Override
                     public void onError(String friendlyMessage) {
-                        membersFailed = true;
-                        membersLoaded = true;
+                        if (!isAdded()) {
+                            return;
+                        }
+                        permissionsLoaded = true;
+                        permissionLoadFailed = true;
+                        updateActionButtons();
+                        updateProgress();
                         showMessage(friendlyMessage);
-                        renderData();
                     }
                 });
     }
 
     @Override
     public void onStop() {
-        expenseRepository.removeExpensesListener();
-        expenseRepository.removeSettlementsListener();
+        budgetRepository.removeTransactionsListener();
         if (membersRegistration != null) {
             membersRegistration.remove();
             membersRegistration = null;
@@ -196,96 +195,215 @@ public class ExpensesFragment extends Fragment {
         super.onStop();
     }
 
-    private void renderData() {
+    private void renderBudget() {
         if (!isAdded()) {
             return;
         }
-        if (expensesLoaded && !expensesFailed) {
-            expenseAdapter.submitExpenses(expenses);
-            emptyState.setText(R.string.expense_empty);
-            emptyState.setVisibility(expenses.isEmpty() ? View.VISIBLE : View.GONE);
-            updateSpendingTotals();
-        } else if (expensesFailed) {
-            expenseAdapter.submitExpenses(new ArrayList<>());
-            emptyState.setText(expensesErrorMessage);
-            emptyState.setVisibility(View.VISIBLE);
-        }
-
-        if (expensesLoaded && settlementsLoaded && !expensesFailed && !settlementsFailed) {
-            try {
-                Map<String, Long> balances =
-                        ExpenseRepository.calculateBalances(expenses, settlements);
-                updateCurrentBalance(balances);
-                if (membersLoaded && !membersFailed) {
-                    balanceAdapter.submitBalances(members, balances);
-                } else if (membersFailed) {
-                    balanceAdapter.submitBalances(new ArrayList<>(), new HashMap<>());
-                }
-            } catch (ArithmeticException | IllegalArgumentException exception) {
-                currentBalanceText.setText(R.string.expense_balance_error);
-                balanceAdapter.submitBalances(new ArrayList<>(), new HashMap<>());
-            }
-        } else if (settlementsFailed || expensesFailed || membersFailed) {
-            currentBalanceText.setText(R.string.expense_balance_error);
-            balanceAdapter.submitBalances(new ArrayList<>(), new HashMap<>());
-        }
-
-        boolean allLoaded = expensesLoaded && settlementsLoaded && membersLoaded;
-        progressIndicator.setVisibility(allLoaded ? View.GONE : View.VISIBLE);
-    }
-
-    private void updateSpendingTotals() {
-        long total = 0;
-        long paidByMe = 0;
-        try {
-            for (Expense expense : expenses) {
-                total = Math.addExact(total, expense.getAmountInMillimes());
-                if (currentUserId != null && currentUserId.equals(expense.getPaidBy())) {
-                    paidByMe = Math.addExact(paidByMe, expense.getAmountInMillimes());
-                }
-            }
-        } catch (ArithmeticException exception) {
-            totalSpendingText.setText(R.string.expense_balance_error);
-            paidByMeText.setText(R.string.expense_balance_error);
+        if (transactionLoadFailed) {
+            setSummaryUnavailable();
+            budgetAdapter.submitTransactions(new ArrayList<>());
+            historyEmptyState.setText(R.string.budget_history_unavailable);
+            historyEmptyState.setVisibility(View.VISIBLE);
+            updateProgress();
             return;
         }
-        totalSpendingText.setText(getString(R.string.expense_total_group,
-                CurrencyUtils.formatMillimes(total)));
-        paidByMeText.setText(getString(R.string.expense_paid_by_you,
-                CurrencyUtils.formatMillimes(paidByMe)));
-    }
 
-    private void updateCurrentBalance(Map<String, Long> balances) {
-        long balance = currentUserId == null ? 0L : balances.getOrDefault(currentUserId, 0L);
-        if (balance > 0) {
-            currentBalanceText.setText(getString(R.string.expense_balance_positive,
-                    CurrencyUtils.formatMillimes(balance)));
-            currentBalanceText.setTextColor(requireContext().getColor(R.color.success));
-        } else if (balance < 0) {
-            currentBalanceText.setText(getString(R.string.expense_balance_negative,
-                    CurrencyUtils.formatMillimes(balance).substring(1)));
-            currentBalanceText.setTextColor(requireContext().getColor(R.color.error));
-        } else {
-            currentBalanceText.setText(R.string.expense_balance_zero);
-            currentBalanceText.setTextColor(requireContext().getColor(R.color.text_secondary));
+        try {
+            BudgetCalculator.Summary summary = BudgetCalculator.calculate(transactions);
+            depositedAmountText.setText(CurrencyUtils.formatMillimes(summary.getTotalDeposited()));
+            remainingBalanceText.setText(getString(R.string.budget_remaining_value,
+                    CurrencyUtils.formatMillimes(summary.getRemainingBalance())));
+            totalSpentText.setText(getString(R.string.budget_total_spent,
+                    CurrencyUtils.formatMillimes(summary.getTotalSpent())));
+            long mySpending = currentUserId == null
+                    ? 0L : summary.getSpentByMember().getOrDefault(currentUserId, 0L);
+            spentByMeText.setText(getString(R.string.budget_spent_by_me,
+                    CurrencyUtils.formatMillimes(mySpending)));
+            renderChart(summary);
+            applyFilter();
+        } catch (ArithmeticException | IllegalArgumentException exception) {
+            setSummaryUnavailable();
+            chartRows.removeAllViews();
+            chartEmptyState.setText(R.string.budget_calculation_error);
+            chartEmptyState.setVisibility(View.VISIBLE);
+            budgetAdapter.submitTransactions(new ArrayList<>());
+            historyEmptyState.setText(R.string.budget_calculation_error);
+            historyEmptyState.setVisibility(View.VISIBLE);
         }
+        updateProgress();
     }
 
-    private void openExpense(Expense expense) {
-        Intent intent = new Intent(requireContext(), ExpenseDetailsActivity.class);
-        intent.putExtra(ExpenseDetailsActivity.EXTRA_EXPENSE_ID, expense.getId());
-        startActivity(intent);
+    private void renderChart(BudgetCalculator.Summary summary) {
+        chartRows.removeAllViews();
+        long totalDeposited = summary.getTotalDeposited();
+        if (totalDeposited <= 0) {
+            chartEmptyState.setText(R.string.budget_chart_empty);
+            chartEmptyState.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        chartEmptyState.setVisibility(View.GONE);
+        addChartRow(getString(R.string.budget_category_funds), totalDeposited,
+                totalDeposited, R.color.primary, true);
+
+        List<Map.Entry<String, Long>> categories =
+                new ArrayList<>(summary.getSpentByCategory().entrySet());
+        Collections.sort(categories, (first, second) ->
+                Long.compare(second.getValue(), first.getValue()));
+        for (Map.Entry<String, Long> category : categories) {
+            if (category.getValue() > 0) {
+                addChartRow(getString(categoryLabel(category.getKey())), category.getValue(),
+                        totalDeposited, R.color.warning, false);
+            }
+        }
+        addChartRow(getString(R.string.budget_category_remaining),
+                Math.max(0L, summary.getRemainingBalance()), totalDeposited,
+                R.color.success, false);
     }
 
-    private void showError(String message) {
-        emptyState.setText(message);
-        emptyState.setVisibility(View.VISIBLE);
+    private void addChartRow(String label, long amount, long total, int color, boolean fullWidth) {
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+
+        TextView labelView = new TextView(requireContext());
+        labelView.setText(label);
+        labelView.setTextColor(requireContext().getColor(R.color.text_primary));
+        labelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        row.addView(labelView, new LinearLayout.LayoutParams(dp(82),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout track = new FrameLayout(requireContext());
+        track.setBackgroundColor(requireContext().getColor(R.color.border));
+        LinearLayout.LayoutParams trackParams =
+                new LinearLayout.LayoutParams(0, dp(12), 1f);
+        trackParams.setMargins(dp(4), 0, dp(8), 0);
+        row.addView(track, trackParams);
+        View bar = new View(requireContext());
+        bar.setBackgroundColor(requireContext().getColor(color));
+        track.addView(bar, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.START));
+        track.post(() -> {
+            int width = track.getWidth();
+            int barWidth = fullWidth ? width : scaledWidth(amount, total, width);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(barWidth,
+                    ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+            bar.setLayoutParams(params);
+        });
+
+        TextView amountView = new TextView(requireContext());
+        amountView.setText(CurrencyUtils.formatMillimes(amount));
+        amountView.setTextColor(requireContext().getColor(R.color.text_secondary));
+        amountView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        amountView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        row.addView(amountView, new LinearLayout.LayoutParams(dp(98),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        chartRows.addView(row);
+    }
+
+    private int scaledWidth(long amount, long total, int maxWidth) {
+        if (amount <= 0 || total <= 0 || maxWidth <= 0) {
+            return 0;
+        }
+        if (amount >= total) {
+            return maxWidth;
+        }
+        return BigDecimal.valueOf(amount)
+                .multiply(BigDecimal.valueOf(maxWidth))
+                .divide(BigDecimal.valueOf(total), 0, RoundingMode.DOWN)
+                .intValue();
+    }
+
+    private void applyFilter() {
+        if (budgetAdapter == null) {
+            return;
+        }
+        int selected = filters.getCheckedChipId();
+        List<BudgetTransaction> filtered = new ArrayList<>();
+        for (BudgetTransaction transaction : transactions) {
+            boolean include = selected == R.id.budgetFilterAll
+                    || (selected == R.id.budgetFilterDeposits
+                    && BudgetTransaction.TYPE_DEPOSIT.equals(transaction.getType()))
+                    || (selected == R.id.budgetFilterSpending
+                    && BudgetTransaction.TYPE_SPEND.equals(transaction.getType()));
+            if (include) {
+                filtered.add(transaction);
+            }
+        }
+        budgetAdapter.submitTransactions(filtered);
+        historyEmptyState.setText(transactions.isEmpty()
+                ? R.string.budget_history_empty : R.string.budget_filter_empty);
+        historyEmptyState.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private int categoryLabel(String category) {
+        if (BudgetTransaction.CATEGORY_GROCERIES.equals(category)) {
+            return R.string.budget_category_groceries;
+        }
+        if (BudgetTransaction.CATEGORY_BILLS.equals(category)) {
+            return R.string.budget_category_bills;
+        }
+        if (BudgetTransaction.CATEGORY_TRANSPORT.equals(category)) {
+            return R.string.budget_category_transport;
+        }
+        if (BudgetTransaction.CATEGORY_RENT.equals(category)) {
+            return R.string.budget_category_rent;
+        }
+        if (BudgetTransaction.CATEGORY_HOUSEHOLD.equals(category)) {
+            return R.string.budget_category_household;
+        }
+        if (BudgetTransaction.CATEGORY_ENTERTAINMENT.equals(category)) {
+            return R.string.budget_category_entertainment;
+        }
+        return R.string.budget_category_other;
+    }
+
+    private void updateActionButtons() {
+        if (addFundsButton == null) {
+            return;
+        }
+        if (!permissionsLoaded || permissionLoadFailed) {
+            addFundsButton.setVisibility(View.GONE);
+            addExpenseButton.setVisibility(View.GONE);
+            permissionHint.setVisibility(View.GONE);
+            return;
+        }
+        boolean isAdmin = Group.ROLE_ADMIN.equals(currentUserRole);
+        boolean canSpend = isAdmin || currentUserCanSpend;
+        addFundsButton.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
+        addExpenseButton.setVisibility(canSpend ? View.VISIBLE : View.GONE);
+        permissionHint.setVisibility(!isAdmin && !canSpend ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateProgress() {
+        progressIndicator.setVisibility(transactionsLoaded && permissionsLoaded
+                ? View.GONE : View.VISIBLE);
+    }
+
+    private void setSummaryUnavailable() {
+        depositedAmountText.setText(R.string.budget_calculation_error);
+        remainingBalanceText.setText(R.string.budget_calculation_error);
+        totalSpentText.setText(R.string.budget_calculation_error);
+        spentByMeText.setText(R.string.budget_calculation_error);
+        chartRows.removeAllViews();
+        chartEmptyState.setVisibility(View.GONE);
+    }
+
+    private void showLoadError(String message) {
+        if (!isAdded()) {
+            return;
+        }
+        historyEmptyState.setText(message);
+        historyEmptyState.setVisibility(View.VISIBLE);
         progressIndicator.setVisibility(View.GONE);
     }
 
     private void showMessage(String message) {
-        if (isAdded()) {
-            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
-        }
+        Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 }

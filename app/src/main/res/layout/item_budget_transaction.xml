@@ -4,7 +4,6 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="@dimen/space_small"
-    android:foreground="?attr/selectableItemBackground"
     app:cardBackgroundColor="@color/surface"
     app:cardCornerRadius="12dp"
     app:strokeColor="@color/border"
@@ -23,7 +22,7 @@
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/expenseTitle"
+                android:id="@+id/budgetTransactionTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -32,24 +31,16 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/expenseAmount"
+                android:id="@+id/budgetTransactionAmount"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/primary"
-                android:textSize="@dimen/text_card_title"
+                android:gravity="end"
+                android:textSize="@dimen/text_body"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
-            android:id="@+id/expenseCategory"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xsmall"
-            android:textColor="@color/text_secondary"
-            android:textSize="@dimen/text_body" />
-
-        <TextView
-            android:id="@+id/expensePayer"
+            android:id="@+id/budgetTransactionCategory"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_xsmall"
@@ -57,7 +48,15 @@
             android:textSize="@dimen/text_secondary" />
 
         <TextView
-            android:id="@+id/expenseDate"
+            android:id="@+id/budgetTransactionActor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xsmall"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_secondary" />
+
+        <TextView
+            android:id="@+id/budgetTransactionDate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_xsmall"

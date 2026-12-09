@@ -2,12 +2,11 @@ package com.homi.app.data.models;
 
 import com.google.firebase.Timestamp;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+public class BudgetTransaction {
+    public static final String TYPE_DEPOSIT = "DEPOSIT";
+    public static final String TYPE_SPEND = "SPEND";
 
-public class Expense {
+    public static final String CATEGORY_FUNDS = "FUNDS";
     public static final String CATEGORY_GROCERIES = "GROCERIES";
     public static final String CATEGORY_BILLS = "BILLS";
     public static final String CATEGORY_TRANSPORT = "TRANSPORT";
@@ -17,18 +16,16 @@ public class Expense {
     public static final String CATEGORY_OTHER = "OTHER";
 
     private String id;
+    private String type;
     private String title;
     private long amountInMillimes;
     private String category;
-    private String paidBy;
-    private String paidByName;
-    private List<String> participants = new ArrayList<>();
-    private Map<String, Long> shares = new HashMap<>();
     private Timestamp date;
-    private Timestamp createdAt;
     private String createdBy;
+    private String createdByName;
+    private Timestamp createdAt;
 
-    public Expense() {
+    public BudgetTransaction() {
     }
 
     public String getId() {
@@ -37,6 +34,14 @@ public class Expense {
 
     public void setId(String id) {
         this.id = id;
+    }
+
+    public String getType() {
+        return type;
+    }
+
+    public void setType(String type) {
+        this.type = type;
     }
 
     public String getTitle() {
@@ -63,44 +68,28 @@ public class Expense {
         this.category = category;
     }
 
-    public String getPaidBy() {
-        return paidBy;
-    }
-
-    public void setPaidBy(String paidBy) {
-        this.paidBy = paidBy;
-    }
-
-    public String getPaidByName() {
-        return paidByName;
-    }
-
-    public void setPaidByName(String paidByName) {
-        this.paidByName = paidByName;
-    }
-
-    public List<String> getParticipants() {
-        return participants;
-    }
-
-    public void setParticipants(List<String> participants) {
-        this.participants = participants == null ? new ArrayList<>() : new ArrayList<>(participants);
-    }
-
-    public Map<String, Long> getShares() {
-        return shares;
-    }
-
-    public void setShares(Map<String, Long> shares) {
-        this.shares = shares == null ? new HashMap<>() : new HashMap<>(shares);
-    }
-
     public Timestamp getDate() {
         return date;
     }
 
     public void setDate(Timestamp date) {
         this.date = date;
+    }
+
+    public String getCreatedBy() {
+        return createdBy;
+    }
+
+    public void setCreatedBy(String createdBy) {
+        this.createdBy = createdBy;
+    }
+
+    public String getCreatedByName() {
+        return createdByName;
+    }
+
+    public void setCreatedByName(String createdByName) {
+        this.createdByName = createdByName;
     }
 
     public Timestamp getCreatedAt() {
@@ -111,11 +100,13 @@ public class Expense {
         this.createdAt = createdAt;
     }
 
-    public String getCreatedBy() {
-        return createdBy;
-    }
-
-    public void setCreatedBy(String createdBy) {
-        this.createdBy = createdBy;
+    public static boolean isSpendingCategory(String category) {
+        return CATEGORY_GROCERIES.equals(category)
+                || CATEGORY_BILLS.equals(category)
+                || CATEGORY_TRANSPORT.equals(category)
+                || CATEGORY_RENT.equals(category)
+                || CATEGORY_HOUSEHOLD.equals(category)
+                || CATEGORY_ENTERTAINMENT.equals(category)
+                || CATEGORY_OTHER.equals(category);
     }
 }

@@ -22,6 +22,13 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/taskCompletionCheckBox"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:buttonTint="@color/primary"
+                android:contentDescription="@string/task_complete_checkbox" />
+
             <TextView
                 android:id="@+id/taskTitle"
                 android:layout_width="0dp"

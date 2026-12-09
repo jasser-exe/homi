@@ -15,63 +15,70 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/settlement_title"
+            android:text="@string/budget_add_funds_title"
             android:textColor="@color/text_primary"
             android:textSize="@dimen/text_screen_title"
             android:textStyle="bold" />
 
         <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/settlementFromLayout"
+            android:id="@+id/fundTitleLayout"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_large"
-            android:hint="@string/settlement_from"
-            app:boxBackgroundMode="outline"
-            app:boxStrokeColor="@color/border"
-            app:endIconMode="dropdown_menu"
-            app:hintTextColor="@color/text_secondary">
-
-            <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                android:id="@+id/settlementFromInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="none" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/settlementToLayout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_medium"
-            android:hint="@string/settlement_to"
-            app:boxBackgroundMode="outline"
-            app:boxStrokeColor="@color/border"
-            app:endIconMode="dropdown_menu"
-            app:hintTextColor="@color/text_secondary">
-
-            <com.google.android.material.textfield.MaterialAutoCompleteTextView
-                android:id="@+id/settlementToInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:inputType="none" />
-        </com.google.android.material.textfield.TextInputLayout>
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/settlementAmountLayout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_medium"
-            android:hint="@string/settlement_amount"
+            android:hint="@string/budget_description"
             app:boxBackgroundMode="outline"
             app:boxStrokeColor="@color/border"
             app:hintTextColor="@color/text_secondary">
 
             <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/settlementAmountInput"
+                android:id="@+id/fundTitleInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textCapSentences"
+                android:maxLength="160" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/fundAmountLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_medium"
+            android:hint="@string/budget_amount_tnd"
+            app:boxBackgroundMode="outline"
+            app:boxStrokeColor="@color/border"
+            app:hintTextColor="@color/text_secondary">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/fundAmountInput"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="numberDecimal" />
         </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_medium"
+            android:text="@string/budget_transaction_date"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/text_body"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/fundSelectedDate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xsmall"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/text_body" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/fundDateButton"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/budget_choose_date"
+            android:textColor="@color/primary" />
 
         <ProgressBar
             android:id="@+id/progressIndicator"
@@ -84,11 +91,11 @@
             android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/saveSettlementButton"
+            android:id="@+id/saveFundsButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_small"
-            android:text="@string/expense_settle_up"
+            android:text="@string/budget_save_funds"
             android:textColor="@color/surface"
             app:backgroundTint="@color/primary" />
     </LinearLayout>

@@ -78,13 +78,17 @@ service cloud.firestore {
 
     function isValidMember(data, userId) {
       return hasRequiredFields(data, ['displayName', 'role', 'joinedAt'])
-        && hasOnlyAllowedFields(data, ['displayName', 'role', 'joinedAt'])
+        && hasOnlyAllowedFields(data, ['displayName', 'role', 'joinedAt', 'canSpend'])
         && data.displayName is string
         && data.displayName.size() > 0
         && data.displayName.size() <= 100
         && exists(userPath(userId))
         && get(userPath(userId)).data.name == data.displayName
         && data.role in ['ADMIN', 'MEMBER']
+        && (!data.keys().hasAny(['canSpend']) || data.canSpend is bool)
+        && (data.role != 'ADMIN'
+          || !data.keys().hasAny(['canSpend'])
+          || data.canSpend == true)
         && data.joinedAt is timestamp;
     }
 
@@ -131,7 +135,8 @@ service cloud.firestore {
            'priority', 'status', 'dueDate', 'createdAt', 'updatedAt'])
         && hasOnlyAllowedFields(data,
           ['title', 'description', 'assignedTo', 'assignedToName', 'createdBy',
-           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt'])
+           'priority', 'status', 'dueDate', 'createdAt', 'updatedAt',
+           'completedAt', 'completedBy', 'completedByName'])
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 120
@@ -152,7 +157,31 @@ service cloud.firestore {
         && data.status in ['TODO', 'IN_PROGRESS', 'COMPLETED']
         && (data.dueDate == null || data.dueDate is timestamp)
         && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && data.updatedAt is timestamp
+        && ((data.status == 'COMPLETED'
+            && data.completedAt is timestamp
+            && data.completedBy is string
+            && data.completedBy.size() > 0
+            && data.completedBy.size() <= 128
+            && data.completedByName is string
+            && data.completedByName.size() > 0
+            && data.completedByName.size() <= 100)
+          || (data.status != 'COMPLETED'
+                && !data.keys().hasAny(['completedAt', 'completedBy', 'completedByName'])));
+    }
+
+    function hasValidTaskCompletionChange(newData, oldData, groupId) {
+      return (oldData.status != 'COMPLETED' && newData.status == 'COMPLETED'
+          && newData.completedBy == request.auth.uid
+          && newData.completedAt == request.time
+          && get(memberPath(groupId, request.auth.uid)).data.displayName
+            == newData.completedByName)
+        || (oldData.status == 'COMPLETED' && newData.status == 'COMPLETED'
+          && newData.completedAt == oldData.completedAt
+          && newData.completedBy == oldData.completedBy
+          && newData.completedByName == oldData.completedByName)
+        || (oldData.status != 'COMPLETED' && newData.status != 'COMPLETED')
+        || (oldData.status == 'COMPLETED' && newData.status == 'TODO');
     }
 
     function isValidShoppingItem(data) {
@@ -193,62 +222,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidExpense(data, groupId) {
+    function isValidBudgetTransaction(data) {
       return hasRequiredFields(data,
-          ['title', 'amountInMillimes', 'category', 'paidBy', 'paidByName',
-           'participants', 'shares', 'date', 'createdAt', 'createdBy'])
+          ['type', 'title', 'amountInMillimes', 'category', 'date',
+           'createdBy', 'createdByName', 'createdAt'])
         && hasOnlyAllowedFields(data,
-          ['title', 'amountInMillimes', 'category', 'paidBy', 'paidByName',
-           'participants', 'shares', 'date', 'createdAt', 'createdBy'])
+          ['type', 'title', 'amountInMillimes', 'category', 'date',
+           'createdBy', 'createdByName', 'createdAt'])
         && data.title is string
         && data.title.size() > 0
         && data.title.size() <= 160
         && data.amountInMillimes is int
         && data.amountInMillimes > 0
-        && data.category in
-          ['GROCERIES', 'BILLS', 'TRANSPORT', 'RENT', 'HOUSEHOLD', 'ENTERTAINMENT', 'OTHER']
-        && data.paidBy is string
-        && data.paidBy.size() > 0
-        && data.paidBy.size() <= 128
-        && isGroupMember(groupId, data.paidBy)
-        && data.paidByName is string
-        && data.paidByName.size() > 0
-        && data.paidByName.size() <= 100
-        && get(memberPath(groupId, data.paidBy)).data.displayName == data.paidByName
-        && data.participants is list
-        && data.participants.size() > 0
-        && data.shares is map
-        // These checks align share keys; rules cannot iterate values to check their sum.
-        && data.shares.keys().hasAll(data.participants)
-        && data.shares.keys().hasOnly(data.participants)
-        && data.shares.keys().size() == data.participants.size()
+        && ((data.type == 'DEPOSIT' && data.category == 'FUNDS')
+          || (data.type == 'SPEND'
+            && data.category in
+              ['GROCERIES', 'BILLS', 'TRANSPORT', 'RENT', 'HOUSEHOLD',
+               'ENTERTAINMENT', 'OTHER']))
         && data.date is timestamp
-        && data.createdAt is timestamp
         && data.createdBy is string
         && data.createdBy.size() > 0
-        && data.createdBy.size() <= 128;
-    }
-
-    function isValidSettlement(data, groupId) {
-      return hasRequiredFields(data,
-          ['fromUser', 'toUser', 'amountInMillimes', 'createdAt', 'createdBy'])
-        && hasOnlyAllowedFields(data,
-          ['fromUser', 'toUser', 'amountInMillimes', 'createdAt', 'createdBy'])
-        && data.fromUser is string
-        && data.fromUser.size() > 0
-        && data.fromUser.size() <= 128
-        && isGroupMember(groupId, data.fromUser)
-        && data.toUser is string
-        && data.toUser.size() > 0
-        && data.toUser.size() <= 128
-        && isGroupMember(groupId, data.toUser)
-        && data.fromUser != data.toUser
-        && data.amountInMillimes is int
-        && data.amountInMillimes > 0
-        && data.createdAt is timestamp
-        && data.createdBy is string
-        && data.createdBy.size() > 0
-        && data.createdBy.size() <= 128;
+        && data.createdBy.size() <= 128
+        && data.createdByName is string
+        && data.createdByName.size() > 0
+        && data.createdByName.size() <= 100
+        && data.createdAt is timestamp;
     }
 
     function groupCreatedByCallerAfter(groupId) {
@@ -325,19 +323,23 @@ service cloud.firestore {
 
       match /members/{userId} {
         allow read: if isGroupMember(groupId, request.auth.uid);
+        // Invite joins start without spending permission; the creating admin starts enabled.
         allow create: if isOwner(userId)
           && isValidMember(request.resource.data, userId)
           && request.resource.data.joinedAt == request.time
           && ((request.resource.data.role == 'MEMBER'
+              && request.resource.data.canSpend == false
               && existsAfter(groupPath(groupId))
               && hasValidJoinProofAfter(userId, groupId))
             || (request.resource.data.role == 'ADMIN'
+              && request.resource.data.canSpend == true
               && groupCreatedByCallerAfter(groupId)));
+        // Only an admin may change member spending permission.
         allow update: if isGroupAdmin(groupId)
           && isValidMember(request.resource.data, userId)
           && request.resource.data.joinedAt == resource.data.joinedAt
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['displayName', 'role']);
+            .hasOnly(['displayName', 'role', 'canSpend']);
         allow delete: if isGroupAdmin(groupId)
           || (isOwner(userId) && isGroupMember(groupId, userId));
       }
@@ -351,14 +353,15 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
         allow update: if isGroupMember(groupId, request.auth.uid)
           && isValidTask(request.resource.data, groupId)
+          && hasValidTaskCompletionChange(request.resource.data, resource.data, groupId)
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['title', 'description', 'assignedTo', 'assignedToName',
-                     'priority', 'status', 'dueDate', 'updatedAt']);
-        allow delete: if isGroupMember(groupId, request.auth.uid)
-          && (resource.data.createdBy == request.auth.uid || isGroupAdmin(groupId));
+                     'priority', 'status', 'dueDate', 'updatedAt',
+                     'completedAt', 'completedBy', 'completedByName']);
+        allow delete: if false;
       }
 
       match /shoppingItems/{itemId} {
@@ -390,23 +393,19 @@ service cloud.firestore {
         allow delete: if isGroupMember(groupId, request.auth.uid);
       }
 
-      match /expenses/{expenseId} {
+      match /budgetTransactions/{transactionId} {
         allow read: if isGroupMember(groupId, request.auth.uid);
+        // The repository checks the latest history; rules cannot calculate a remaining balance.
         allow create: if isGroupMember(groupId, request.auth.uid)
-          && isValidExpense(request.resource.data, groupId)
+          && isValidBudgetTransaction(request.resource.data)
           && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.createdAt == request.time;
-        allow update: if false;
-        allow delete: if isGroupMember(groupId, request.auth.uid)
-          && (resource.data.createdBy == request.auth.uid || isGroupAdmin(groupId));
-      }
-
-      match /settlements/{settlementId} {
-        allow read: if isGroupMember(groupId, request.auth.uid);
-        allow create: if isGroupMember(groupId, request.auth.uid)
-          && isValidSettlement(request.resource.data, groupId)
-          && request.resource.data.createdBy == request.auth.uid
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdByName
+            == get(memberPath(groupId, request.auth.uid)).data.displayName
+          && request.resource.data.createdAt == request.time
+          && ((request.resource.data.type == 'DEPOSIT' && isGroupAdmin(groupId))
+            || (request.resource.data.type == 'SPEND'
+              && (isGroupAdmin(groupId)
+                || get(memberPath(groupId, request.auth.uid)).data.canSpend == true)));
         allow update, delete: if false;
       }
     }

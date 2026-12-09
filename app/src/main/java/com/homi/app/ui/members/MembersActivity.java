@@ -14,7 +14,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.homi.app.R;
 import com.homi.app.adapters.MemberAdapter;
+import com.homi.app.data.models.Group;
 import com.homi.app.data.models.GroupMember;
+import com.homi.app.data.repositories.AuthRepository;
 import com.homi.app.data.repositories.GroupRepository;
 import com.homi.app.ui.groups.GroupSelectionActivity;
 import com.homi.app.utils.SessionManager;
@@ -28,6 +30,7 @@ public class MembersActivity extends AppCompatActivity {
     private ProgressBar progressIndicator;
     private TextView emptyState;
     private ListenerRegistration membersRegistration;
+    private String groupId;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,7 +53,7 @@ public class MembersActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
-        String groupId = sessionManager.getActiveGroupId();
+        groupId = sessionManager.getActiveGroupId();
         if (groupId == null || groupId.trim().isEmpty()) {
             openGroupSelection();
             return;
@@ -62,7 +65,8 @@ public class MembersActivity extends AppCompatActivity {
                     @Override
                     public void onMembers(List<GroupMember> members) {
                         progressIndicator.setVisibility(View.GONE);
-                        memberAdapter.submitMembers(members);
+                        memberAdapter.submitMembers(members, isCurrentUserAdmin(members),
+                                MembersActivity.this::changeCanSpend);
                         emptyState.setText(R.string.empty_members);
                         emptyState.setVisibility(members.isEmpty() ? View.VISIBLE : View.GONE);
                     }
@@ -90,5 +94,44 @@ public class MembersActivity extends AppCompatActivity {
     private void openGroupSelection() {
         startActivity(new Intent(this, GroupSelectionActivity.class));
         finish();
+    }
+
+    private boolean isCurrentUserAdmin(List<GroupMember> members) {
+        com.google.firebase.auth.FirebaseUser currentUser =
+                new AuthRepository().getCurrentUser();
+        if (currentUser == null) {
+            return false;
+        }
+        for (GroupMember member : members) {
+            if (currentUser.getUid().equals(member.getUid())) {
+                return Group.ROLE_ADMIN.equals(member.getRole());
+            }
+        }
+        return false;
+    }
+
+    private void changeCanSpend(GroupMember member, boolean canSpend) {
+        groupRepository.setCanSpend(groupId, member.getUid(), canSpend,
+                new GroupRepository.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        memberAdapter.finishCanSpendUpdate(member.getUid(), canSpend, true);
+                        Toast.makeText(MembersActivity.this, R.string.member_permission_saved,
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        memberAdapter.finishCanSpendUpdate(member.getUid(), canSpend, false);
+                        Toast.makeText(MembersActivity.this, friendlyMessage,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
     }
 }

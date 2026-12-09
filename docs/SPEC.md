@@ -17,13 +17,13 @@
 
 ### Product Description
 
-Homi is a collaborative shared-life management Android application designed to help people coordinate everyday responsibilities, organize shared shopping lists and manage common expenses.
+Homi is a collaborative shared-life management Android application designed to help people coordinate everyday responsibilities, organize shared shopping lists and manage a shared group budget.
 
 People who live together or share responsibilities often rely on scattered WhatsApp conversations, handwritten notes and manual calculations. This creates confusion about who is responsible for a task, what needs to be purchased and who owes money.
 
 Homi solves this problem by providing a centralized digital space where multiple users can collaborate through their own Android devices.
 
-Users can create groups, invite other people, assign tasks, update shared shopping lists and record expenses. Every group member receives updated information through real-time synchronization.
+Users can create groups, invite other people, assign tasks, update shared shopping lists, deposit funds and record budget purchases. Every group member receives updated information through real-time synchronization.
 
 The application should feel like a polished, modern commercial product rather than a basic university CRUD project.
 
@@ -49,7 +49,7 @@ Examples:
 - University Project
 - Weekend Trip
 
-Each group must have completely independent tasks, shopping items and expenses.
+Each group must have completely independent tasks, shopping items and budget transactions.
 
 ---
 
@@ -229,7 +229,7 @@ Member permissions:
 - View group information.
 - Create and manage shared tasks.
 - Manage shopping items.
-- Record expenses.
+- Record budget transactions.
 - View group members.
 
 All permissions must be enforced through Firestore Security Rules, not just by hiding buttons in the interface.
@@ -374,44 +374,35 @@ Do not automatically delete purchased products.
 
 ---
 
-# 9. Module Three: Shared Expenses
+# 9. Module Three: Shared Group Budget
 
 ## Purpose
 
-Allow group members to record shared spending and calculate who owes money.
+Let the group admin add funds to a shared budget. Members can spend only after the admin grants them permission. Keep every deposit and purchase in permanent history.
 
-This module is particularly important and must be implemented carefully.
+All amounts are stored as integer millimes (1 TND = 1000 millimes). Never use floating-point arithmetic for money.
 
-### Expenses Dashboard
+### Budget Dashboard
 
-Display:
+Show, in this order:
 
-- Total group expenses.
-- Amount paid by the current user.
-- Amount owed by the current user.
-- Amount owed to the current user.
+- Total funds deposited and remaining balance.
+- A horizontal chart with total funds, spending by category and remaining funds.
+- Total spent and amount spent by the current user.
+- Filters for all transactions, deposits and spending.
+- A permanent transaction history.
 
-Provide an expense history list.
+The history shows description, signed amount, category, creator and date. Deposits have a plus sign; spending has a minus sign.
 
-Each transaction should display:
-- Description
-- Amount
-- Category
-- Person who paid
-- Date
+### Deposits and Spending
 
-### Add Expense Screen
+Only the group admin can add funds. New deposits use the FUNDS category; their description defaults to “Salary”.
 
-Fields:
+An admin can always spend. Other members can spend only when their `canSpend` permission is true. New members start with `canSpend == false`; existing member documents without this field are treated as false.
 
-1. Description.
-2. Amount.
-3. Category.
-4. Paid by.
-5. Participating members.
-6. Date.
+The Add Funds screen collects a description, positive amount and date. The Add Expense screen collects a required description, positive amount, spending category and date, and displays the remaining balance.
 
-Expense categories:
+Spending categories:
 - Groceries
 - Bills
 - Transport
@@ -420,80 +411,11 @@ Expense categories:
 - Entertainment
 - Other
 
-The current user should be selected as the default payer, but this must be editable.
+The remaining balance is calculated from history:
 
-### Expense Splitting
+`total deposits - total spending`
 
-Version 1 must support equal splitting between selected participants.
-
-Example:
-
-Jasser pays 90 TND.
-
-Participants:
-- Jasser
-- Ahmed
-- Sarah
-
-Each person's share:
-
-90 / 3 = 30 TND.
-
-Result:
-
-| Member | Paid | Share | Balance |
-|---|---:|---:|---:|
-| Jasser | 90 | 30 | +60 |
-| Ahmed | 0 | 30 | -30 |
-| Sarah | 0 | 30 | -30 |
-
-Positive balance means the member should receive money.
-
-Negative balance means the member owes money.
-
-### Financial Calculation Requirements
-
-- Use integer millimes for monetary storage.
-- Never rely on floating-point arithmetic for financial calculations.
-- Store expense amount in integer millimes.
-- Calculate each participant's share.
-- Handle division remainders deterministically.
-- Ensure the sum of all shares equals the original expense.
-- Exclude non-participating group members.
-- Calculate balances from recorded transactions and settlements.
-
-### Expense Details
-
-Display:
-- Description
-- Total amount
-- Payer
-- Participants
-- Individual shares
-- Date
-- Category
-
-Actions:
-- Delete expense with confirmation.
-- View transaction details.
-
-Deleting an expense must reverse its financial impact for every participant.
-
-### Settlements
-
-Implement a basic settlement feature.
-
-Example:
-
-Ahmed owes Jasser 30 TND.
-
-Ahmed records that he has paid Jasser.
-
-The application records the settlement and recalculates their balances.
-
-Settlement records must not be confused with new expenses.
-
-For the initial version, settlements can be manually recorded and confirmed by the involved members. Do not implement real bank payments.
+Spending greater than the current remaining balance must be rejected by the repository with a friendly message. Transactions cannot be updated or deleted.
 
 ---
 
@@ -521,10 +443,10 @@ Display:
 - Number of products to buy.
 - Number of purchased products.
 
-**Expense Summary**
-- Current user's balance.
-- Total group spending.
-- Recent expenses.
+**Budget Summary**
+- Remaining group budget.
+- Total deposited and spent.
+- Recent budget transactions.
 
 **Upcoming Tasks**
 Display the next few tasks with their deadlines and assigned members.
@@ -533,7 +455,7 @@ Display the next few tasks with their deadlines and assigned members.
 Display recent actions such as:
 - Ahmed added a shopping item.
 - Sarah completed a task.
-- Jasser recorded an expense.
+- Jasser recorded a budget purchase.
 
 The dashboard should update automatically when group information changes.
 
@@ -549,8 +471,8 @@ Examples:
 - Someone assigned you a task.
 - A task was completed.
 - A new shopping item was added.
-- A new expense was recorded.
-- Someone recorded a settlement.
+- Funds were added to the shared budget.
+- A budget purchase was recorded.
 
 Use Firestore-based notification records.
 
@@ -585,6 +507,7 @@ groups/
       {uid}/
         displayName
         role
+        canSpend
         joinedAt
 
     tasks/
@@ -610,25 +533,16 @@ groups/
         createdAt
         updatedAt
 
-    expenses/
-      {expenseId}/
+    budgetTransactions/
+      {transactionId}/
+        type (DEPOSIT or SPEND)
         title
         amountInMillimes
-        category
-        paidBy
-        participants
-        shares
+        category (FUNDS for deposits; spending category for purchases)
+        date
         createdAt
         createdBy
-
-    settlements/
-      {settlementId}/
-        fromUser
-        toUser
-        amountInMillimes
-        status
-        createdAt
-        confirmedAt
+        createdByName
 
     activity/
       {activityId}/
@@ -642,7 +556,7 @@ Use Firestore server timestamps wherever appropriate.
 
 Use stable IDs instead of names as foreign references.
 
-Do not store duplicated financial balances as the only source of truth. Balances must be calculated from expenses and confirmed settlements.
+Do not store a duplicated budget balance as the source of truth. Calculate it from immutable budget transactions.
 
 For efficient user group discovery, maintain a user's group references or membership index in a suitable Firestore structure.
 
@@ -662,7 +576,7 @@ Implement Firestore Security Rules that enforce:
 6. Only authorized members can modify group records.
 7. Only administrators can perform administrator operations.
 8. Users cannot impersonate other members by changing creator or payer IDs.
-9. Settlement records must be validated.
+9. Only admins can deposit funds or grant spending permission; other members can spend only when permitted.
 10. Users cannot arbitrarily modify another user's profile.
 
 Validate incoming data types and required fields.
@@ -788,16 +702,15 @@ com.homi.app
 │   │   ├── GroupMember.java
 │   │   ├── Task.java
 │   │   ├── ShoppingItem.java
-│   │   ├── Expense.java
-│   │   ├── ExpenseShare.java
-│   │   └── Settlement.java
+│   │   └── BudgetTransaction.java
 │   │
 │   ├── repositories
 │   │   ├── AuthRepository.java
 │   │   ├── GroupRepository.java
 │   │   ├── TaskRepository.java
 │   │   ├── ShoppingRepository.java
-│   │   └── ExpenseRepository.java
+│   │   ├── BudgetRepository.java
+│   │   └── BudgetCalculator.java
 │   │
 │   └── firebase
 │       └── FirebaseManager.java
@@ -815,7 +728,7 @@ com.homi.app
 ├── adapters
 │   ├── TaskAdapter.java
 │   ├── ShoppingAdapter.java
-│   ├── ExpenseAdapter.java
+│   ├── BudgetAdapter.java
 │   └── MemberAdapter.java
 │
 ├── utils
@@ -860,9 +773,8 @@ activity_task_details.xml
 
 activity_add_shopping_item.xml
 
+activity_add_funds.xml
 activity_add_expense.xml
-activity_expense_details.xml
-activity_settlement.xml
 
 activity_members.xml
 activity_profile.xml
@@ -870,7 +782,7 @@ activity_group_settings.xml
 
 item_task.xml
 item_shopping.xml
-item_expense.xml
+item_budget_transaction.xml
 item_member.xml
 item_activity.xml
 ```
@@ -899,8 +811,8 @@ The application must handle:
 - Missing group information.
 - Invalid task deadlines.
 - Invalid quantities.
-- Negative or zero expense amounts.
-- Empty expense participant lists.
+- Negative or zero budget transaction amounts.
+- Spending greater than the current remaining budget.
 - Network disconnection.
 - Firebase authentication failures.
 - Firestore permission errors.
@@ -969,15 +881,13 @@ Test using two separate accounts.
 4. Mark purchased.
 5. Synchronize changes.
 
-### Phase 6: Expenses
+### Phase 6: Shared Budget
 
-1. Add expense.
-2. Select payer.
-3. Select participants.
-4. Calculate equal shares.
-5. Display balances.
-6. Record settlements.
-7. Test financial calculations.
+1. Add admin-only deposits.
+2. Grant or revoke member spending permission.
+3. Record authorized purchases.
+4. Calculate remaining balance and spending summaries from history.
+5. Test millime parsing, formatting and budget calculations.
 
 ### Phase 7: Integration and Polish
 
@@ -1029,14 +939,13 @@ Testing scenarios:
 - Jasser marks it purchased.
 - Ahmed sees the updated state.
 
-### Expenses
-- Jasser records a 60 TND expense.
-- Jasser and Ahmed participate.
-- Each person's share is 30 TND.
-- Jasser has a positive balance of 30 TND.
-- Ahmed has a negative balance of 30 TND.
-- Ahmed records a settlement.
-- Both accounts display the correct updated balances.
+### Shared Budget
+- The admin deposits funds into the group budget.
+- A member without permission cannot record a purchase.
+- The admin grants that member spending permission.
+- The member records a purchase within the remaining balance.
+- The balance and category totals update for all members.
+- A purchase exceeding the remaining balance is rejected.
 
 ### Security
 - Try accessing another group's information.

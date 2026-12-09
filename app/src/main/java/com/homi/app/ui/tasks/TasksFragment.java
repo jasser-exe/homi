@@ -28,6 +28,7 @@ import com.homi.app.ui.tasks.TaskDetailsActivity;
 import com.homi.app.utils.SessionManager;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class TasksFragment extends Fragment {
@@ -40,6 +41,7 @@ public class TasksFragment extends Fragment {
     private ChipGroup statusFilters;
     private Chip assignedToMeChip;
     private boolean hasLoadedTasks;
+    private String groupId;
 
     @Nullable
     @Override
@@ -48,7 +50,7 @@ public class TasksFragment extends Fragment {
         View view = inflater.inflate(R.layout.fragment_tasks, container, false);
         RecyclerView taskList = view.findViewById(R.id.taskList);
         taskList.setLayoutManager(new LinearLayoutManager(requireContext()));
-        taskAdapter = new TaskAdapter(this::openTask);
+        taskAdapter = new TaskAdapter(this::openTask, this::markTaskCompleted);
         taskList.setAdapter(taskAdapter);
 
         progressIndicator = view.findViewById(R.id.progressIndicator);
@@ -65,7 +67,7 @@ public class TasksFragment extends Fragment {
     @Override
     public void onStart() {
         super.onStart();
-        String groupId = new SessionManager(requireContext()).getActiveGroupId();
+        groupId = new SessionManager(requireContext()).getActiveGroupId();
         if (groupId == null || groupId.trim().isEmpty()) {
             showError(getString(R.string.error_group_unavailable));
             return;
@@ -128,6 +130,10 @@ public class TasksFragment extends Fragment {
                 filtered.add(task);
             }
         }
+        // Keep completion history reachable, but place it after tasks still in progress.
+        Collections.sort(filtered, (first, second) -> Boolean.compare(
+                Task.STATUS_COMPLETED.equals(first.getStatus()),
+                Task.STATUS_COMPLETED.equals(second.getStatus())));
         taskAdapter.submitTasks(filtered);
         emptyState.setText(allTasks.isEmpty()
                 ? R.string.no_tasks
@@ -148,5 +154,30 @@ public class TasksFragment extends Fragment {
         Intent intent = new Intent(requireContext(), TaskDetailsActivity.class);
         intent.putExtra(TaskDetailsActivity.EXTRA_TASK_ID, task.getId());
         startActivity(intent);
+    }
+
+    private void markTaskCompleted(Task task) {
+        taskRepository.markTaskCompleted(groupId, task.getId(),
+                new TaskRepository.Callback<Void>() {
+                    @Override
+                    public void onSuccess(Void result) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        taskAdapter.setTaskCompletionPending(task.getId(), false);
+                        Toast.makeText(requireContext(), R.string.task_completed,
+                                Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String friendlyMessage) {
+                        if (!isAdded()) {
+                            return;
+                        }
+                        taskAdapter.setTaskCompletionPending(task.getId(), false);
+                        Toast.makeText(requireContext(), friendlyMessage,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
     }
 }

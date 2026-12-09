@@ -4,6 +4,7 @@ import com.google.firebase.FirebaseNetworkException;
 import com.google.firebase.FirebaseTooManyRequestsException;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.firestore.CollectionReference;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
@@ -121,6 +122,44 @@ public class GroupRepository {
                         return;
                     }
                     addMemberToGroup(currentUser, groupId, groupName.trim(), code, callback);
+                })
+                .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+    }
+
+    public void setCanSpend(String groupId, String memberUid, boolean canSpend,
+                            Callback<Void> callback) {
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser == null) {
+            callback.onError("Please log in again before changing spending permission.");
+            return;
+        }
+        if (!isValidGroupReference(groupId) || !isValidGroupReference(memberUid)) {
+            callback.onError("This group member could not be found.");
+            return;
+        }
+
+        CollectionReference members = firestore.collection(GROUPS_COLLECTION)
+                .document(groupId)
+                .collection("members");
+        members.document(currentUser.getUid()).get()
+                .addOnSuccessListener(currentMember -> {
+                    if (!currentMember.exists()
+                            || !Group.ROLE_ADMIN.equals(currentMember.getString("role"))) {
+                        callback.onError("Only the group admin can change spending permission.");
+                        return;
+                    }
+                    members.document(memberUid).get().addOnSuccessListener(targetMember -> {
+                        if (!targetMember.exists()
+                                || !Group.ROLE_MEMBER.equals(targetMember.getString("role"))) {
+                            callback.onError("Spending permission can only be changed for members.");
+                            return;
+                        }
+                        members.document(memberUid).update("canSpend", canSpend)
+                                .addOnSuccessListener(unused -> callback.onSuccess(null))
+                                .addOnFailureListener(exception ->
+                                        callback.onError(friendlyMessage(exception)));
+                    }).addOnFailureListener(exception ->
+                            callback.onError(friendlyMessage(exception)));
                 })
                 .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
     }
@@ -369,6 +408,7 @@ public class GroupRepository {
         Map<String, Object> data = new HashMap<>();
         data.put("displayName", displayName);
         data.put("role", role);
+        data.put("canSpend", Group.ROLE_ADMIN.equals(role));
         data.put("joinedAt", FieldValue.serverTimestamp());
         return data;
     }
@@ -416,6 +456,7 @@ public class GroupRepository {
             member.setDisplayName(document.getString("displayName"));
             member.setRole(document.getString("role"));
             member.setJoinedAt(document.getTimestamp("joinedAt"));
+            member.setCanSpend(Boolean.TRUE.equals(document.getBoolean("canSpend")));
             members.add(member);
         }
         return members;

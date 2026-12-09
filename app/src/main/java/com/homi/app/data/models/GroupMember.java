@@ -7,6 +7,7 @@ public class GroupMember {
     private String displayName;
     private String role;
     private Timestamp joinedAt;
+    private boolean canSpend;
 
     public GroupMember() {
     }
@@ -41,5 +42,13 @@ public class GroupMember {
 
     public void setJoinedAt(Timestamp joinedAt) {
         this.joinedAt = joinedAt;
+    }
+
+    public boolean isCanSpend() {
+        return canSpend;
+    }
+
+    public void setCanSpend(boolean canSpend) {
+        this.canSpend = canSpend;
     }
 }

@@ -13,6 +13,7 @@ import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QuerySnapshot;
 import com.homi.app.data.firebase.FirebaseManager;
+import com.homi.app.data.models.GroupMember;
 import com.homi.app.data.models.Task;
 
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ public class TaskRepository {
 
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
+    private final GroupRepository groupRepository = new GroupRepository();
     private ListenerRegistration tasksRegistration;
 
     public interface Callback<T> {
@@ -114,7 +116,6 @@ public class TaskRepository {
         updates.put("assignedTo", task.getAssignedTo());
         updates.put("assignedToName", task.getAssignedToName());
         updates.put("priority", task.getPriority());
-        updates.put("status", task.getStatus());
         updates.put("dueDate", task.getDueDate());
         updates.put("updatedAt", FieldValue.serverTimestamp());
 
@@ -132,6 +133,14 @@ public class TaskRepository {
             callback.onError("Choose a valid task status.");
             return;
         }
+        if (Task.STATUS_COMPLETED.equals(status)) {
+            markTaskCompleted(groupId, taskId, callback);
+            return;
+        }
+        if (Task.STATUS_TODO.equals(status)) {
+            reopenTask(groupId, taskId, callback);
+            return;
+        }
         if (auth.getCurrentUser() == null) {
             callback.onError("Please log in again before updating a task.");
             return;
@@ -139,23 +148,76 @@ public class TaskRepository {
 
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", status);
+        updates.put("completedAt", FieldValue.delete());
+        updates.put("completedBy", FieldValue.delete());
+        updates.put("completedByName", FieldValue.delete());
         updates.put("updatedAt", FieldValue.serverTimestamp());
         taskReference(groupId, taskId).update(updates)
                 .addOnSuccessListener(unused -> callback.onSuccess(null))
                 .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
     }
 
-    public void deleteTask(String groupId, String taskId, Callback<Void> callback) {
+    public void markTaskCompleted(String groupId, String taskId, Callback<Void> callback) {
+        if (!isValidTaskReference(groupId, taskId)) {
+            callback.onError("This task could not be found.");
+            return;
+        }
+        FirebaseUser currentUser = auth.getCurrentUser();
+        if (currentUser == null) {
+            callback.onError("Please log in again before completing a task.");
+            return;
+        }
+
+        groupRepository.getMembers(groupId, new GroupRepository.Callback<List<GroupMember>>() {
+            @Override
+            public void onSuccess(List<GroupMember> members) {
+                String memberName = null;
+                for (GroupMember member : members) {
+                    if (currentUser.getUid().equals(member.getUid())) {
+                        memberName = member.getDisplayName();
+                        break;
+                    }
+                }
+                if (isBlank(memberName)) {
+                    callback.onError("Your group profile could not be found.");
+                    return;
+                }
+
+                Map<String, Object> updates = new HashMap<>();
+                updates.put("status", Task.STATUS_COMPLETED);
+                updates.put("completedAt", FieldValue.serverTimestamp());
+                updates.put("completedBy", currentUser.getUid());
+                updates.put("completedByName", memberName);
+                updates.put("updatedAt", FieldValue.serverTimestamp());
+                taskReference(groupId, taskId).update(updates)
+                        .addOnSuccessListener(unused -> callback.onSuccess(null))
+                        .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
+            }
+
+            @Override
+            public void onError(String friendlyMessage) {
+                callback.onError(friendlyMessage);
+            }
+        });
+    }
+
+    public void reopenTask(String groupId, String taskId, Callback<Void> callback) {
         if (!isValidTaskReference(groupId, taskId)) {
             callback.onError("This task could not be found.");
             return;
         }
         if (auth.getCurrentUser() == null) {
-            callback.onError("Please log in again before deleting a task.");
+            callback.onError("Please log in again before reopening a task.");
             return;
         }
 
-        taskReference(groupId, taskId).delete()
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("status", Task.STATUS_TODO);
+        updates.put("completedAt", FieldValue.delete());
+        updates.put("completedBy", FieldValue.delete());
+        updates.put("completedByName", FieldValue.delete());
+        updates.put("updatedAt", FieldValue.serverTimestamp());
+        taskReference(groupId, taskId).update(updates)
                 .addOnSuccessListener(unused -> callback.onSuccess(null))
                 .addOnFailureListener(exception -> callback.onError(friendlyMessage(exception)));
     }
@@ -287,6 +349,9 @@ public class TaskRepository {
         task.setDueDate(document.getTimestamp("dueDate"));
         task.setCreatedAt(document.getTimestamp("createdAt"));
         task.setUpdatedAt(document.getTimestamp("updatedAt"));
+        task.setCompletedAt(document.getTimestamp("completedAt"));
+        task.setCompletedBy(document.getString("completedBy"));
+        task.setCompletedByName(document.getString("completedByName"));
         return task;
     }
 
